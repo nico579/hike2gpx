@@ -214,9 +214,9 @@ mapbox-vector-tile==2.2.0 \
     --hash=sha256:9fbf2e94890429ccdaf8e047019dccadd9deb03f5b2ae9b5c5561d27a20a0eb3 \
     --hash=sha256:d26ad320ade60cc6c0b66edc6ee4b6f53663aedf0b444b115c6ba68e9ba1e6d1
     # via hike2gpx (pyproject.toml)
-nico579-commons==0.7.0 \
-    --hash=sha256:36a4325cc037910a8ac6d0d45b4a369bf78d91e1470384f2d9326366b947f3c4 \
-    --hash=sha256:70fe0ebd1d576a6dfe9896cabb2f1f818b40333f5e28a9eeb853423b59e85cea
+nico579-commons==0.7.1 \
+    --hash=sha256:bfbcc6d9558bc34ce1839ffc44fa9c5da1e9f303730456159e8d4e2d393ffee5 \
+    --hash=sha256:fb961ddadcc92d94bc7bd5a430cbd085f5f31302180eb18923ede3b684a11c25
     # via
     #   hike2gpx (pyproject.toml)
     #   gpx2elev
