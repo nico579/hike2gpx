@@ -70,6 +70,34 @@ class EnregistrementGpsTest {
         assertEquals(655.0, relus[1].altitude!!, 1e-9)
     }
 
+    @Test fun un_point_nomme_entre_au_journal_et_revient_dans_le_gpx() {
+        val gpx = demarrer()
+        assertTrue(EnregistrementGps.ajouter(43.30, 5.70, 650.0, 1_000L, null))
+        val point = EnregistrementGps.ajouterPointNomme("Col; nord", 43.31, 5.71)
+        assertEquals("Col; nord", point?.nom)
+        // Le journal se relit avec ses points de trace et son point nommé.
+        val complet = EnregistrementGps.lireJournalComplet(EnregistrementGps.journalDe(gpx))
+        assertEquals(listOf(PointTrace(43.30, 5.70, 650.0, 1_000L)), complet.points)
+        assertEquals(listOf(PointNomme("Col; nord", 43.31, 5.71, point!!.instant)), complet.pointsNommes)
+        // lireJournal garde son contrat : les seuls points de la trace.
+        assertEquals(1, EnregistrementGps.lireJournal(EnregistrementGps.journalDe(gpx)).size)
+        // Le processus meurt en route : le GPX refait garde le point nommé en <wpt>.
+        EnregistrementGps.arreter()
+        assertEquals(listOf(gpx), EnregistrementGps.recuperer(dossier.root))
+        val relus = Gpx.lirePointsNommes(gpx.readText())
+        assertEquals(1, relus.size)
+        assertEquals("Col; nord", relus[0].nom)
+        assertEquals(43.31, relus[0].lat, 0.0)
+        assertEquals(5.71, relus[0].lon, 0.0)
+        // Le GPX compte les heures à la seconde : l'instant est tronqué, pas perdu.
+        assertEquals(point.instant / 1_000 * 1_000, relus[0].instant)
+        assertEquals(1, Gpx.lireTrace(gpx.readText()).size)
+    }
+
+    @Test fun sans_enregistrement_un_point_nomme_n_est_pas_ajoute() {
+        assertNull(EnregistrementGps.ajouterPointNomme("Hors trace", 43.30, 5.70))
+    }
+
     @Test fun un_arret_normal_efface_le_journal() {
         val gpx = demarrer()
         EnregistrementGps.ajouter(43.30, 5.70, null, 1_000L, null)

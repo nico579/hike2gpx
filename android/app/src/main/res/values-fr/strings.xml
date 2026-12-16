@@ -30,6 +30,7 @@
     <string name="plan_sans_zone_titre">Pas de zone de routage ici</string>
     <string name="menu_itineraires">Gestion des itinéraires</string>
     <string name="menu_traces">Mes traces</string>
+    <string name="menu_points">Mes points</string>
     <string name="menu_masquer_traces">Masquer les traces</string>
     <string name="traces_voir">Voir sur la carte</string>
     <string name="traces_cochez">Cochez des traces pour les voir sur la carte ou les supprimer.</string>
@@ -314,6 +315,17 @@
     <string name="point_naviguer">Naviguer avec une autre application</string>
     <string name="point_copie">Coordonnées copiées.</string>
     <string name="point_sans_application">Aucune application de navigation sur ce téléphone.</string>
+    <string name="point_ajouter">Ajouter un point ici</string>
+    <string name="point_ajouter_ok">Ajouter</string>
+    <string name="point_nom_titre">Nom du point</string>
+    <string name="point_nom_hint">Nom du point</string>
+    <string name="point_nom_defaut">Point %1$d</string>
+    <string name="point_ajoute">Point « %1$s » ajouté.</string>
+    <string name="point_ajoute_trace">Point « %1$s » ajouté à la trace.</string>
+    <string name="points_aucun">Aucun point nommé. Un appui long sur la carte en ajoute un.</string>
+    <string name="points_aide">Touchez un point pour le voir sur la carte, calculer un itinéraire jusqu’à lui ou le supprimer.</string>
+    <string name="point_voir">Voir sur la carte</string>
+    <string name="point_supprimer_message">Supprimer le point « %1$s » ?</string>
     <string name="stockage_titre">Emplacement des cartes et du routage</string>
     <string name="stockage_telephone">Mémoire du téléphone</string>
     <string name="stockage_carte_sd">Carte SD</string>

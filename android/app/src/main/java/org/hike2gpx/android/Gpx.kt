@@ -13,6 +13,8 @@ object Gpx {
     private val LON = Regex("\\blon=\"([^\"]+)\"")
     private val ELE = Regex("<ele>([^<]+)</ele>")
     private val TIME = Regex("<time>([^<]+)</time>")
+    private val WPT = Regex("<wpt\\b([^>]*)>(.*?)</wpt>", RegexOption.DOT_MATCHES_ALL)
+    private val NAME = Regex("<name>([^<]*)</name>")
 
     fun ecrire(coordonnees: JSONArray, nom: String = "hike2gpx"): String {
         val gpx = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
@@ -50,15 +52,25 @@ object Gpx {
      * Une trace enregistrée, avec l'heure de chaque point (Locus Map les garde
      * aussi) : le GPX produit se relit dans les autres applications. [description]
      * porte le dénivelé gpx2elev quand il a été calculé à l'export.
+     * [pointsNommes] sont les points nommés posés pendant la trace, écrits en
+     * balises `<wpt>` avant la trace, comme le veut le format GPX.
      */
     fun ecrireTrace(points: List<PointTrace>, nom: String = "hike2gpx",
-                    description: String? = null): String {
+                    description: String? = null,
+                    pointsNommes: List<PointNomme> = emptyList()): String {
         val heure = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         val gpx = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
             .append("<gpx version=\"1.1\" creator=\"hike2gpx\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
-            .append("<trk><name>").append(echapper(nom)).append("</name>")
+        for (w in pointsNommes) {
+            if (!w.valide) continue
+            gpx.append("<wpt lat=\"").append(w.lat).append("\" lon=\"").append(w.lon).append("\"><name>")
+                .append(echapper(w.nom.trim())).append("</name>")
+            if (w.instant > 0) gpx.append("<time>").append(heure.format(Date(w.instant))).append("</time>")
+            gpx.append("</wpt>\n")
+        }
+        gpx.append("<trk><name>").append(echapper(nom)).append("</name>")
         if (description != null) gpx.append("<desc>").append(echapper(description)).append("</desc>")
         gpx.append("<trkseg>\n")
         for (p in points) {
@@ -92,6 +104,29 @@ object Gpx {
         }.toList()
     }
 
+    /** Relit les points nommés d'un GPX (ses balises `<wpt>`), dans l'ordre du fichier. */
+    fun lirePointsNommes(texte: String): List<PointNomme> {
+        val heure = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        return WPT.findAll(texte).mapNotNull { w ->
+            val attributs = w.groupValues[1]
+            val corps = w.groupValues[2]
+            val lat = LAT.find(attributs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
+            val lon = LON.find(attributs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
+            val nom = NAME.find(corps)?.groupValues?.get(1)?.let(::desEchapper)?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val instant = TIME.find(corps)?.groupValues?.get(1)?.let {
+                try {
+                    heure.parse(it)?.time
+                } catch (e: Exception) {
+                    null
+                }
+            } ?: 0L
+            PointNomme(nom, lat, lon, instant).takeIf { it.valide }
+        }.toList()
+    }
+
     fun enrichir(points: List<PointTrace>, relief: ModeleTerrain): Pair<List<PointTrace>, ProfilAltimetrique> =
         enrichir(points, listOf(relief.enSource(Mapterhorn.NOM)))
 
@@ -112,4 +147,9 @@ object Gpx {
 
     private fun echapper(texte: String) = texte
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    private fun desEchapper(texte: String) = texte
+        .replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&apos;", "'")
+        .replace("&amp;", "&")
 }

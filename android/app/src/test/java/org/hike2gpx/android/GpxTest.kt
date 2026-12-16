@@ -94,4 +94,25 @@ class GpxTest {
         assertNull(relus[0].altitude)
         assertEquals(0L, relus[0].instant)
     }
+
+    @Test fun les_points_nommes_partent_en_wpt_avant_la_trace_et_se_relisent() {
+        val nommes = listOf(
+            PointNomme("Refuge & <eau>", 43.3, 6.0, 1_700_000_000_000L),
+            PointNomme("Sans heure", 43.4, 6.1, 0L),
+        )
+        val texte = Gpx.ecrireTrace(trace(), "trace-essai", null, nommes)
+        // Le format GPX veut les <wpt> avant la trace.
+        assertTrue(texte.indexOf("<wpt") < texte.indexOf("<trk>"))
+        assertTrue(texte.contains("<name>Refuge &amp; &lt;eau&gt;</name>"))
+        val relus = Gpx.lirePointsNommes(texte)
+        assertEquals(nommes, relus)
+        // La trace elle-même ne prend pas les points nommés pour des points de passage.
+        assertEquals(2, Gpx.lireTrace(texte).size)
+    }
+
+    @Test fun un_gpx_sans_wpt_ne_donne_aucun_point_nomme() {
+        val texte = Gpx.ecrireTrace(trace(), "trace-essai")
+        assertTrue(Gpx.lirePointsNommes(texte).isEmpty())
+        assertTrue(Gpx.lirePointsNommes("").isEmpty())
+    }
 }
