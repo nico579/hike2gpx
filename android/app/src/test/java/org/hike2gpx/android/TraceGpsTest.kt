@@ -3,6 +3,7 @@ package org.hike2gpx.android
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -113,6 +114,19 @@ class TraceGpsTest {
         // Sans altitude, le point relu n'en invente pas.
         assertTrue(relus[1].altitude == null)
         assertEquals(21_000L, relus[1].instant)
+    }
+
+    @Test fun un_point_nomme_entre_dans_la_trace_sans_le_filtre_du_gps() {
+        val trace = TraceGps(distanceMin = 10.0, dureeMin = 10_000L, precisionMax = 100.0)
+        val point = trace.ajouterPointNomme("  Refuge \n du midi ", 43.30, 6.0, 5_000L)
+        assertEquals(PointNomme("Refuge du midi", 43.30, 6.0, 5_000L), point)
+        assertEquals(listOf(point), trace.pointsNommes)
+        // Le point nommé ne compte ni dans le filtre ni dans la trace GPS.
+        assertEquals(0, trace.taille)
+        // Nom vide ou lieu hors bornes : refusé.
+        assertNull(trace.ajouterPointNomme("  ", 43.30, 6.0, 5_000L))
+        assertNull(trace.ajouterPointNomme("X", 91.0, 6.0, 5_000L))
+        assertEquals(1, trace.pointsNommes.size)
     }
 
     @Test fun enrichir_remplace_laltitude_gps_par_le_relief() {

@@ -32,6 +32,7 @@
     <string name="plan_sans_zone_titre">No routing area here</string>
     <string name="menu_itineraires">Route management</string>
     <string name="menu_traces">My tracks</string>
+    <string name="menu_points">My points</string>
     <string name="menu_masquer_traces">Hide the tracks</string>
     <string name="traces_voir">View on the map</string>
     <string name="traces_cochez">Check tracks to view them on the map or delete them.</string>
@@ -316,6 +317,17 @@
     <string name="point_naviguer">Navigate with another app</string>
     <string name="point_copie">Coordinates copied.</string>
     <string name="point_sans_application">No navigation app on this phone.</string>
+    <string name="point_ajouter">Add a point here</string>
+    <string name="point_ajouter_ok">Add</string>
+    <string name="point_nom_titre">Name of the point</string>
+    <string name="point_nom_hint">Point name</string>
+    <string name="point_nom_defaut">Point %1$d</string>
+    <string name="point_ajoute">Point “%1$s” added.</string>
+    <string name="point_ajoute_trace">Point “%1$s” added to the track.</string>
+    <string name="points_aucun">No named points. Long-press the map to add one.</string>
+    <string name="points_aide">Touch a point to see it on the map, route to it or delete it.</string>
+    <string name="point_voir">Show on the map</string>
+    <string name="point_supprimer_message">Delete the point “%1$s”?</string>
     <string name="stockage_titre">Location of the maps and routing</string>
     <string name="stockage_telephone">Phone storage</string>
     <string name="stockage_carte_sd">SD card</string>

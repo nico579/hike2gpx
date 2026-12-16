@@ -201,6 +201,11 @@ class MainActivity : Activity() {
     private var flechesTrace: List<MilestoneManager> = emptyList()
     /** Les traces importées (GPX, KML), dessinées sur la carte, et le nom du fichier : null sans import. */
     private val tracesImportees = mutableListOf<Polyline>()
+    /** Les points nommés posés par un appui long, gardés dans traces/points.json. */
+    private val pointsNommes = mutableListOf<PointNomme>()
+    private val reperesPoints = mutableListOf<Marker>()
+    private var fenetrePoints: LinearLayout? = null
+    private var dialoguePoints: AlertDialog? = null
     private var nomImport: String? = null
     /** Vrai pour un GPX (trait jaune de la légende) ; un KML garde les couleurs de son fichier. */
     private var importGpx = false
@@ -543,6 +548,7 @@ class MainActivity : Activity() {
         }
         setContentView(racine)
         appliquerAffichage()
+        chargerPointsNommes()
         if (EnregistrementGps.actif) {
             dessinerTraceEnregistree()
             majBoutonTrace()
@@ -913,7 +919,7 @@ class MainActivity : Activity() {
                     dernier = resultat
                     bilanItineraire = bilan
                     montrer(resultat.coordonnees)
-                    etat.text = bilan
+                    afficherItineraire(bilan)
                 }
             }
             bilan
@@ -933,7 +939,7 @@ class MainActivity : Activity() {
             doubleArrayOf(p.getDouble(0), p.getDouble(1))
         }
         val sequence = ++sequenceDenivele
-        etat.text = listOf(base, getString(R.string.etat_denivele_calcul)).filter { it.isNotEmpty() }.joinToString("\n")
+        afficherItineraire(listOf(base, getString(R.string.etat_denivele_calcul)).filter { it.isNotEmpty() }.joinToString("\n"))
         val sources = sourcesRelief(relief)
         EXECUTEUR_DENIVELE.execute {
             var profil: ProfilAltimetrique? = null
@@ -947,12 +953,12 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (sequence != sequenceDenivele || dernier !== resultat || isDestroyed) return@runOnUiThread
                 // Une seule ligne : « Distance : … km   Dénivelé : +… m, −… m   Durée : … ».
-                etat.text = if (calcule != null)
+                afficherItineraire(if (calcule != null)
                     listOf(base, getString(R.string.etat_denivele, calcule.monteeM, calcule.descenteM,
                         duree(calcule.dureeMarcheS))).filter { it.isNotEmpty() }.joinToString("   ")
                 else
                     listOf(base, getString(R.string.etat_denivele_indisponible, erreur.take(160)))
-                        .filter { it.isNotEmpty() }.joinToString("\n")
+                        .filter { it.isNotEmpty() }.joinToString("\n"))
                 courbe?.profil = calcule
                 afficherCourbe()
             }
@@ -1333,6 +1339,7 @@ class MainActivity : Activity() {
         dialogueCartes?.dismiss()
         dialogueItineraires?.dismiss()
         dialogueTraces?.dismiss()
+        dialoguePoints?.dismiss()
     }
 
     /** Le lot touché : la page se referme et la carte cadre sa zone (comme sur le PC). */
@@ -2129,6 +2136,7 @@ class MainActivity : Activity() {
             Triple(R.drawable.ic_carte, R.string.menu_cartes, ::ouvrirCartes),
             Triple(R.drawable.ic_itineraires, R.string.menu_itineraires, ::ouvrirItineraires),
             Triple(R.drawable.ic_traces, R.string.menu_traces, ::ouvrirTraces),
+            Triple(R.drawable.ic_points, R.string.menu_points, ::ouvrirPoints),
             Triple(R.drawable.ic_importer,
                 when {
                     nomImport == null -> R.string.menu_importer
@@ -2270,10 +2278,6 @@ class MainActivity : Activity() {
      * quand on en sort, et les points déjà posés sont repris au retour.
      */
     private fun basculerPlanification() {
-        if (!modePlan && EnregistrementGps.actif) {
-            Toast.makeText(this, R.string.plan_trace_en_cours, Toast.LENGTH_LONG).show()
-            return
-        }
         if (!modePlan && !zoneAuCentre()) {
             // Pas de zone ici : la question ; la page s'ouvre une fois la zone installée.
             val centre = carte.mapCenter
@@ -2290,6 +2294,8 @@ class MainActivity : Activity() {
         if (modePlan) {
             dessinerPoints()
             when {
+                // En pleine trace, la ligne de l'enregistrement reste au-dessus de l'itinéraire.
+                EnregistrementGps.actif -> majEtatTrace()
                 points.isEmpty() -> etat.setText(R.string.etat_pret)
                 points.size == 1 -> etat.setText(R.string.etat_depart_pose)
                 bilanItineraire.isNotEmpty() -> etat.text = bilanItineraire
@@ -2297,7 +2303,9 @@ class MainActivity : Activity() {
         } else {
             cacherClavier()
             effacerReperes()
-            if (dernier != null) proposerGpx()
+            // Pendant un enregistrement, quitter la planification rend la trace seule, sans question.
+            if (dernier != null && !EnregistrementGps.actif) proposerGpx()
+            if (EnregistrementGps.actif) majEtatTrace()
             renduALaCarte()
         }
         appliquerAffichage()
@@ -2998,25 +3006,187 @@ class MainActivity : Activity() {
 
     /**
      * L'appui long sur la carte, comme le clic droit du PC : les coordonnées
-     * du point en titre, à copier, et deux façons d'y aller depuis la position
-     * GPS : l'itinéraire de hike2gpx, ou la navigation d'une autre application
-     * (lien geo:, que OsmAnd, Organic Maps ou Google Maps savent ouvrir).
+     * du point en titre, un point nommé à garder, et deux façons d'y aller
+     * depuis la position GPS : l'itinéraire de hike2gpx, ou la navigation
+     * d'une autre application (lien geo:, que OsmAnd, Organic Maps ou Google
+     * Maps savent ouvrir). L'itinéraire fonctionne aussi pendant une trace.
      */
     private fun menuPoint(p: GeoPoint) {
         val coordonnees = String.format(Locale.US, "%.6f, %.6f", p.latitude, p.longitude)
         AlertDialog.Builder(this)
             .setTitle(coordonnees)
-            .setItems(arrayOf(getString(R.string.point_copier), getString(R.string.point_itineraire),
-                getString(R.string.point_naviguer))) { _, choix ->
+            .setItems(arrayOf(getString(R.string.point_itineraire), getString(R.string.point_ajouter),
+                getString(R.string.point_copier), getString(R.string.point_naviguer))) { _, choix ->
                 when (choix) {
-                    0 -> {
+                    0 -> itineraireVers(p)
+                    1 -> demanderNomPoint(p)
+                    2 -> {
                         (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                             .setPrimaryClip(android.content.ClipData.newPlainText("hike2gpx", coordonnees))
                         Toast.makeText(this, R.string.point_copie, Toast.LENGTH_SHORT).show()
                     }
-                    1 -> itineraireVers(p)
                     else -> naviguerVers(p)
                 }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ points nommés
+
+    private fun fichierPoints(): File = File(dossierTraces(), "points.json")
+
+    private fun chargerPointsNommes() {
+        pointsNommes.clear()
+        pointsNommes.addAll(Points.charger(fichierPoints()))
+        dessinerPointsNommes()
+    }
+
+    private fun garderPointsNommes() {
+        try {
+            Points.enregistrer(fichierPoints(), pointsNommes)
+        } catch (e: Exception) {
+            Toast.makeText(this, texte(e), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Chaque point nommé est un repère de la carte ; un toucher montre son nom et ses coordonnées. */
+    private fun dessinerPointsNommes() {
+        reperesPoints.forEach { it.closeInfoWindow(); carte.overlays.remove(it) }
+        reperesPoints.clear()
+        for (p in pointsNommes) {
+            reperesPoints.add(Marker(carte).apply {
+                position = GeoPoint(p.lat, p.lon)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                title = p.nom
+                snippet = String.format(Locale.US, "%.6f, %.6f", p.lat, p.lon)
+            })
+        }
+        carte.overlays.addAll(reperesPoints)
+        carte.invalidate()
+    }
+
+    /** Le nom du point à ajouter, puis son enregistrement dans points.json (et dans la trace en cours). */
+    private fun demanderNomPoint(p: GeoPoint) {
+        val defaut = getString(R.string.point_nom_defaut, pointsNommes.size + 1)
+        val champ = EditText(this).apply {
+            hint = getString(R.string.point_nom_hint)
+            setText(defaut)
+            setSelection(text.length)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        val boite = FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(champ)
+        }
+        val dialogue = AlertDialog.Builder(this)
+            .setTitle(R.string.point_nom_titre)
+            .setView(boite)
+            .setPositiveButton(R.string.point_ajouter_ok) { _, _ ->
+                val nom = champ.text.toString().trim().ifEmpty { defaut }
+                ajouterPointNomme(nom, p.latitude, p.longitude)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialogue.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialogue.show()
+        champ.requestFocus()
+    }
+
+    private fun ajouterPointNomme(nom: String, lat: Double, lon: Double) {
+        val point = PointNomme(nom, lat, lon, System.currentTimeMillis())
+        if (!point.valide) return
+        pointsNommes.add(point)
+        garderPointsNommes()
+        dessinerPointsNommes()
+        // En plein enregistrement, le point entre aussi dans la trace GPX en cours.
+        val dansTrace = EnregistrementGps.actif && EnregistrementGps.ajouterPointNomme(point.nom, lat, lon) != null
+        val message = if (dansTrace) getString(R.string.point_ajoute_trace, point.nom)
+            else getString(R.string.point_ajoute, point.nom)
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    /** La page « Mes points » : la liste des points nommés, le plus récent en tête. */
+    private fun ouvrirPoints() {
+        val colonne = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        fenetrePoints = colonne
+        remplirPoints()
+        dialoguePoints = AlertDialog.Builder(this)
+            .setTitle(R.string.menu_points)
+            .setView(ScrollView(this).apply { addView(colonne) })
+            .setPositiveButton(R.string.fermer, null)
+            .setOnDismissListener { fenetrePoints = null; dialoguePoints = null }
+            .show()
+    }
+
+    private fun remplirPoints() {
+        val colonne = fenetrePoints ?: return
+        colonne.removeAllViews()
+        if (pointsNommes.isEmpty()) {
+            colonne.addView(TextView(this).apply { setText(R.string.points_aucun) })
+            return
+        }
+        colonne.addView(TextView(this).apply {
+            setText(R.string.points_aide)
+            textSize = 12f
+            setPadding(0, 0, 0, dp(6))
+        })
+        for (point in pointsNommes.asReversed()) {
+            val ligne = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                isClickable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                setOnClickListener { menuPointNomme(point) }
+            }
+            ligne.addView(TextView(this).apply {
+                text = point.nom
+                textSize = 16f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            ligne.addView(TextView(this).apply {
+                text = String.format(Locale.US, "%.6f, %.6f", point.lat, point.lon)
+                textSize = 12f
+            })
+            colonne.addView(ligne)
+        }
+    }
+
+    private fun menuPointNomme(p: PointNomme) {
+        AlertDialog.Builder(this)
+            .setTitle(p.nom)
+            .setItems(arrayOf(getString(R.string.point_voir), getString(R.string.point_itineraire),
+                getString(R.string.point_naviguer), getString(R.string.supprimer))) { _, choix ->
+                when (choix) {
+                    0 -> {
+                        refermerPages()
+                        centrerCarte(GeoPoint(p.lat, p.lon))
+                    }
+                    1 -> {
+                        refermerPages()
+                        itineraireVers(GeoPoint(p.lat, p.lon))
+                    }
+                    2 -> naviguerVers(GeoPoint(p.lat, p.lon))
+                    else -> confirmerSuppressionPoint(p)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmerSuppressionPoint(p: PointNomme) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.supprimer)
+            .setMessage(getString(R.string.point_supprimer_message, p.nom))
+            .setPositiveButton(R.string.supprimer) { _, _ ->
+                pointsNommes.remove(p)
+                garderPointsNommes()
+                dessinerPointsNommes()
+                remplirPoints()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -3241,7 +3411,8 @@ class MainActivity : Activity() {
         try {
             // Le GPX brut est écrit tout de suite : la trace est à l'abri même si
             // le recalcul du dénivelé échoue ou si l'écran s'en va.
-            fichier?.writeText(Gpx.ecrireTrace(trace.points, fichier.nameWithoutExtension))
+            fichier?.writeText(Gpx.ecrireTrace(trace.points, fichier.nameWithoutExtension,
+                pointsNommes = trace.pointsNommes))
             fichier?.let { EnregistrementGps.terminer(it) }
         } catch (e: Exception) {
             // Le journal reste : la trace sera refaite au prochain lancement.
@@ -3266,7 +3437,7 @@ class MainActivity : Activity() {
         val points = trace.points
         EXECUTEUR_TRACE.execute {
             val enrichi = fichier?.let { f ->
-                gpxEnrichi(points, f)?.also { resultat ->
+                gpxEnrichi(points, f, trace.pointsNommes)?.also { resultat ->
                     try {
                         f.writeText(resultat.first)
                     } catch (e: Exception) {
@@ -3286,7 +3457,8 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 trace.profil = profil
-                etat.text = resumeTrace(trace)
+                etat.text = listOf(resumeTrace(trace), if (modePlan) bilanItineraire else "")
+                    .filter { it.isNotEmpty() }.joinToString("\n")
                 val adresse = if (octets != null && fichier != null &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                     ecrireTelechargements(fichier.name, octets) else null
@@ -3443,10 +3615,11 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun majEtatTrace() {
-        val trace = EnregistrementGps.trace ?: return
+    /** La ligne de l'enregistrement en cours, ou vide sans enregistrement. */
+    private fun ligneEnregistrement(): String {
+        val trace = EnregistrementGps.trace ?: return ""
         val profil = trace.profil
-        etat.text = when {
+        return when {
             trace.taille < 2 -> getString(R.string.trace_etat_debut, pointsTexte(trace.taille),
                 distanceTexte(trace.distance), dureeTexte(trace.duree))
             profil != null -> getString(R.string.trace_etat, pointsTexte(trace.taille),
@@ -3455,6 +3628,21 @@ class MainActivity : Activity() {
             else -> getString(R.string.trace_etat_sans_denivele, pointsTexte(trace.taille),
                 distanceTexte(trace.distance), dureeTexte(trace.duree))
         }
+    }
+
+    /**
+     * L'état du bandeau : pendant un enregistrement, sa ligne reste au-dessus de
+     * celle de l'itinéraire, puisque la planification fonctionne en pleine trace.
+     */
+    private fun afficherItineraire(texte: String) {
+        etat.text = listOf(ligneEnregistrement(), texte).filter { it.isNotEmpty() }.joinToString("\n")
+    }
+
+    private fun majEtatTrace() {
+        val ligne = ligneEnregistrement()
+        if (ligne.isEmpty()) return
+        etat.text = listOf(ligne, if (modePlan) bilanItineraire else "")
+            .filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     private fun resumeTrace(trace: TraceGps): String {
@@ -3528,7 +3716,8 @@ class MainActivity : Activity() {
                 null
             }
             val points = texte?.let { Gpx.lireTrace(it) } ?: emptyList()
-            val enrichi = gpxEnrichi(points, fichier)?.first
+            val nommes = texte?.let { Gpx.lirePointsNommes(it) } ?: emptyList()
+            val enrichi = gpxEnrichi(points, fichier, nommes)?.first
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 contenuExport = enrichi?.toByteArray()
@@ -3537,8 +3726,9 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Le GPX enrichi et son profil, ou null sans relief complet. */
-    private fun gpxEnrichi(points: List<PointTrace>, fichier: File): Pair<String, ProfilAltimetrique>? {
+    /** Le GPX enrichi et son profil, ou null sans relief complet. Les points nommés sont gardés tels quels. */
+    private fun gpxEnrichi(points: List<PointTrace>, fichier: File,
+                           pointsNommes: List<PointNomme> = emptyList()): Pair<String, ProfilAltimetrique>? {
         if (points.size < 2) return null
         // Une instance neuve : le calcul du tracé peut lire le relief en même
         // temps, et Mapterhorn n'est pas partagé entre deux tâches.
@@ -3546,7 +3736,8 @@ class MainActivity : Activity() {
         return try {
             val (enrichis, profil) = Gpx.enrichir(points, sources)
             Gpx.ecrireTrace(enrichis, fichier.nameWithoutExtension,
-                getString(R.string.trace_gpx_desc, profil.monteeM, profil.descenteM)) to profil
+                getString(R.string.trace_gpx_desc, profil.monteeM, profil.descenteM),
+                pointsNommes) to profil
         } catch (e: Exception) {
             null        // aucun relief complet : le GPX reste tel quel
         }
@@ -3948,6 +4139,8 @@ class MainActivity : Activity() {
         modeRecherche = false
         effacerReperes()
         majBoutonTrace()
+        // En pleine trace, le bandeau revient à la seule ligne de l'enregistrement.
+        if (EnregistrementGps.actif) majEtatTrace()
         cacherClavier()
         renduALaCarte()
         appliquerAffichage()

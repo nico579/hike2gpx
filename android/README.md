@@ -8,7 +8,7 @@ réseau local, et calcule l'itinéraire lui-même avec BRouter, sans réseau.
 
 L'écran est celui de la page du PC : la carte d'abord, en plein écran. Un
 bouton à trois traits, en bas à gauche, ouvre le menu : « Recherche », « Gestion
-des cartes », « Gestion des itinéraires », « Mes traces », « Importer un GPX ou un KML »,
+des cartes », « Gestion des itinéraires », « Mes traces », « Mes points », « Importer un GPX ou un KML »,
 « Enregistrer un parcours », « Planifier un itinéraire », « Réglages » et
 « Aide ». La carte reste seule tant qu'on n'a pas choisi un mode ; « Aide »
 ouvre sur GitHub le mode d'emploi général, celui du PC, pour la version installée et
@@ -110,6 +110,21 @@ suivant, même pendant un enregistrement. La localisation n'est demandée qu'au
 premier appui sur le bouton de position ou au démarrage d'une trace, jamais au
 lancement. La trace enregistrée s'affiche en orange, au-dessus de l'itinéraire
 bleu.
+
+Un appui long sur la carte ouvre le menu du point, comme le clic droit du PC :
+ses coordonnées en titre, « Itinéraire depuis ma position », « Ajouter un point
+ici », « Copier les coordonnées » et « Naviguer avec une autre application »
+(lien `geo:`). L'itinéraire fonctionne aussi pendant un enregistrement : la
+ligne de la trace reste au-dessus de celle de l'itinéraire dans le bandeau, et
+quitter la planification en route ne propose pas d'enregistrer le GPX ; le
+bouton rond rouge arrête l'enregistrement avant tout. Un point nommé garde le
+nom saisi et le lieu choisi dans `traces/points.json`. Chacun est un repère de
+la carte, un toucher montre son nom et ses coordonnées ; la page « Mes points »
+les liste du plus récent au plus ancien, et un toucher sur un point propose de
+le voir sur la carte, de calculer un itinéraire depuis la position GPS, de
+naviguer avec une autre application ou de le supprimer. Pendant un
+enregistrement, le point ajouté part aussi dans la trace en cours, en balise
+`<wpt>` avant la trace, et au journal : une trace interrompue le retrouve.
 
 La trace continue écran éteint, téléphone en poche ou application fermée : un
 service de premier plan (type `location`) tient le GPS, avec

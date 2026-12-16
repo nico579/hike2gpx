@@ -47,12 +47,29 @@ class TraceGps(
     var precisionMax: Double = 100.0,
 ) {
     private val retenus = mutableListOf<PointTrace>()
+    private val nommes = mutableListOf<PointNomme>()
 
     /** Le dénivelé gpx2elev de ce qui est déjà enregistré, ou null hors cache. */
     var profil: ProfilAltimetrique? = null
 
     /** Les points retenus, dans l'ordre. */
     val points: List<PointTrace> get() = retenus.toList()
+
+    /** Les points nommés posés pendant la trace, dans l'ordre. */
+    val pointsNommes: List<PointNomme> get() = nommes.toList()
+
+    /**
+     * Ajoute un point nommé à la trace : il n'entre pas dans le filtre du GPS
+     * (son lieu est choisi sur la carte) et part dans le GPX final en `<wpt>`.
+     * Rend le point retenu, ou null si le nom est vide ou le lieu invalide.
+     */
+    fun ajouterPointNomme(nom: String, lat: Double, lon: Double, instant: Long): PointNomme? {
+        val propre = nom.trim().replace(Regex("\\s+"), " ")
+        val point = PointNomme(propre, lat, lon, instant)
+        if (!point.valide) return null
+        nommes.add(point)
+        return point
+    }
 
     val taille: Int get() = retenus.size
 
@@ -151,6 +168,24 @@ object EnregistrementGps {
         return true
     }
 
+    /**
+     * Un point nommé posé pendant l'enregistrement : il entre dans la trace en
+     * mémoire, au journal (`W;lat;lon;instant;nom`), et part dans le GPX final.
+     */
+    fun ajouterPointNomme(nom: String, lat: Double, lon: Double): PointNomme? {
+        val trace = trace ?: return null
+        val point = trace.ajouterPointNomme(nom, lat, lon, System.currentTimeMillis()) ?: return null
+        journal?.let { flux ->
+            try {
+                flux.write(ligneNomme(point))
+                flux.fd.sync()
+            } catch (e: IOException) {
+                // disque plein ou retiré : le point reste en mémoire
+            }
+        }
+        return point
+    }
+
     /** Arrête l'enregistrement ; le journal reste tant que le GPX n'est pas écrit. */
     fun arreter(): TraceGps? {
         val fini = trace
@@ -183,14 +218,39 @@ object EnregistrementGps {
     fun ligne(p: PointTrace): ByteArray =
         "${p.lat};${p.lon};${p.altitude ?: ""};${p.instant}\n".toByteArray(Charsets.US_ASCII)
 
+    /** Une ligne du journal pour un point nommé : W;latitude;longitude;instant;nom. */
+    private fun ligneNomme(p: PointNomme): ByteArray =
+        "$MARQUE_POINT;${p.lat};${p.lon};${p.instant};${p.nom}\n".toByteArray(Charsets.UTF_8)
+
+    /** Ce que porte un journal : les points de la trace et les points nommés posés en route. */
+    data class JournalGps(val points: List<PointTrace>, val pointsNommes: List<PointNomme>)
+
     /** Les points d'un journal ; une dernière ligne coupée par l'arrêt brutal est ignorée. */
-    fun lireJournal(journal: File): List<PointTrace> = journal.readLines(Charsets.US_ASCII).mapNotNull {
-        val champs = it.split(';')
-        if (champs.size != 4) return@mapNotNull null
-        val lat = champs[0].toDoubleOrNull() ?: return@mapNotNull null
-        val lon = champs[1].toDoubleOrNull() ?: return@mapNotNull null
-        val instant = champs[3].toLongOrNull() ?: return@mapNotNull null
-        PointTrace(lat, lon, champs[2].toDoubleOrNull(), instant)
+    fun lireJournal(journal: File): List<PointTrace> = lireJournalComplet(journal).points
+
+    /** Tout un journal, points de trace et points nommés mêlés dans l'ordre d'écriture. */
+    fun lireJournalComplet(journal: File): JournalGps {
+        val points = mutableListOf<PointTrace>()
+        val nommes = mutableListOf<PointNomme>()
+        for (ligne in journal.readLines(Charsets.UTF_8)) {
+            if (ligne.startsWith("$MARQUE_POINT;")) {
+                val champs = ligne.split(';', limit = 5)
+                if (champs.size != 5) continue
+                val lat = champs[1].toDoubleOrNull() ?: continue
+                val lon = champs[2].toDoubleOrNull() ?: continue
+                val instant = champs[3].toLongOrNull() ?: continue
+                PointNomme(champs[4].trim(), lat, lon, instant)
+                    .takeIf { it.valide }?.let { nommes.add(it) }
+                continue
+            }
+            val champs = ligne.split(';')
+            if (champs.size != 4) continue
+            val lat = champs[0].toDoubleOrNull() ?: continue
+            val lon = champs[1].toDoubleOrNull() ?: continue
+            val instant = champs[3].toLongOrNull() ?: continue
+            points.add(PointTrace(lat, lon, champs[2].toDoubleOrNull(), instant))
+        }
+        return JournalGps(points, nommes)
     }
 
     /**
@@ -204,11 +264,13 @@ object EnregistrementGps {
             ?: return emptyList()
         return journaux.sortedBy { it.name }.mapNotNull { journal ->
             try {
-                val points = lireJournal(journal)
+                val contenu = lireJournalComplet(journal)
                 val gpx = File(dossier, journal.name.removeSuffix(SUFFIXE))
-                if (points.isNotEmpty()) gpx.writeText(Gpx.ecrireTrace(points, gpx.nameWithoutExtension))
+                if (contenu.points.isNotEmpty())
+                    gpx.writeText(Gpx.ecrireTrace(contenu.points, gpx.nameWithoutExtension,
+                        pointsNommes = contenu.pointsNommes))
                 journal.delete()
-                if (points.isNotEmpty()) gpx else null
+                if (contenu.points.isNotEmpty()) gpx else null
             } catch (e: IOException) {
                 null    // illisible aujourd'hui : on réessaiera au prochain lancement
             }
@@ -216,4 +278,5 @@ object EnregistrementGps {
     }
 
     private const val SUFFIXE = ".journal"
+    private const val MARQUE_POINT = "W"
 }
