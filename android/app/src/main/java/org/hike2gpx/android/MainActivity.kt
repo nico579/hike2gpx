@@ -186,6 +186,11 @@ class MainActivity : Activity() {
      */
     private val recuperations = ArrayDeque<() -> Unit>()
     private var ecoutePosition: LocationListener? = null
+    /** Le profil demandé au GPS pour l'écran visible (voir ProfilsPosition.kt). */
+    private var profilPositionCourant: ProfilPosition? = null
+    private var ecranActif = false
+    /** Le bouton de position attend un point précis, le temps d'en trouver un. */
+    private var recherchePosition = false
     private var apresPermission: (() -> Unit)? = null
     private var centrerDesQuePosition = false
     private var traceEnregistree: Polyline? = null
@@ -226,6 +231,8 @@ class MainActivity : Activity() {
     private var apresCatalogue: (() -> Unit)? = null
     /** Un point posé pendant une tâche : on reprend à sa fin. */
     private var aReprendre = false
+    /** La reprise vient d'un déplacement GPS : pas besoin de refaire le dénivelé. */
+    private var aReprendreSansDenivele = false
     private var fenetreReglages: LinearLayout? = null
     /** La page « Cartes » du menu, refaite après chaque téléchargement ou suppression. */
     private var fenetreCartes: LinearLayout? = null
@@ -253,6 +260,13 @@ class MainActivity : Activity() {
     /** Un cochage attend la lecture en cours pour dire si la vue a des chemins. */
     private var calqueCoche = false
     private val planificateur = Handler(Looper.getMainLooper())
+    /** Le recentrage sur la position rend le GPS une fois le point trouvé, ou après ce délai. */
+    private val finRecherchePosition = Runnable {
+        if (recherchePosition) {
+            recherchePosition = false
+            majEcoutePosition()
+        }
+    }
     /** Le pays du centre de la carte commande le fond national, comme la page. */
     private lateinit var pays: Pays
     private var paysAffiche = Pays.AUTRE
@@ -912,16 +926,23 @@ class MainActivity : Activity() {
      * deux points. Rien ne se télécharge de soi-même : une zone manquante se
      * demande au moment de planifier (demanderZonePour).
      */
-    private fun avancer() {
-        aReprendre = false
-        if (points.isEmpty()) return
-        if (enCours.get()) {
-            aReprendre = true; return
+    private fun avancer(sansDenivele: Boolean = false) {
+        if (points.isEmpty()) {
+            aReprendre = false
+            return
         }
-        if (points.size >= 2) calculer()
+        if (enCours.get()) {
+            // Si une reprise était déjà demandée, elle reste sans dénivelé seulement
+            // quand toutes les demandes l'étaient ; une action de l'utilisateur le remet.
+            aReprendreSansDenivele = if (aReprendre) aReprendreSansDenivele && sansDenivele else sansDenivele
+            aReprendre = true
+            return
+        }
+        aReprendre = false
+        if (points.size >= 2) calculer(sansDenivele)
     }
 
-    private fun calculer() {
+    private fun calculer(sansDenivele: Boolean = false) {
         val etapes = points.toList()
         val memoire = (getSystemService(ACTIVITY_SERVICE) as ActivityManager).memoryClass
         sequenceDenivele += 1
@@ -939,7 +960,7 @@ class MainActivity : Activity() {
                 }
             }
             bilan
-        }, ensuite = { reussi -> if (reussi && etapes == points) demanderDenivele() })
+        }, ensuite = { reussi -> if (reussi && etapes == points && !sansDenivele) demanderDenivele() })
     }
 
     /**
@@ -2311,6 +2332,7 @@ class MainActivity : Activity() {
             destinationItineraire = null
         }
         majBoutonTrace()
+        majEcoutePosition()
         if (modePlan) {
             dessinerPoints()
             when {
@@ -3244,6 +3266,7 @@ class MainActivity : Activity() {
             effacerTrace()
             ajouterPoint(Point(ici.latitude, ici.longitude))
             ajouterPoint(Point(p.latitude, p.longitude))
+            majEcoutePosition()
             appliquerAffichage()
         }
     }
@@ -3251,19 +3274,20 @@ class MainActivity : Activity() {
     /**
      * La position GPS a bougé pendant un itinéraire suivi : le départ est
      * déplacé sur la nouvelle position et l'itinéraire repart vers la même
-     * destination. Un GPS immobile qui répète la même position ne relance rien.
+     * destination, sans refaire le dénivelé à chaque pas. Un GPS immobile ou
+     * trop imprécis ne relance rien.
      */
-    private fun recalculerItineraire(point: GeoPoint) {
+    private fun recalculerItineraire(point: GeoPoint, precision: Float) {
         if (!modeItineraire) return
         val destination = destinationItineraire ?: return
         if (points.size < 2) return
         val depart = points[0]
-        if (distanceMetres(depart.lat, depart.lon, point.latitude, point.longitude) <
-            SEUIL_RECALCUL_ITINERAIRE) return
+        val distance = distanceMetres(depart.lat, depart.lon, point.latitude, point.longitude)
+        if (!doitRecalculerItineraire(distance, precision)) return
         points[0] = Point(point.latitude, point.longitude)
         points[1] = Point(destination.latitude, destination.longitude)
         dessinerPoints()
-        avancer()
+        avancer(sansDenivele = true)
     }
 
     /** Arrête l'itinéraire suivi depuis la position : efface le tracé et ses repères. */
@@ -3275,6 +3299,7 @@ class MainActivity : Activity() {
         effacerReperes()
         effacerTrace()
         majBoutonTrace()
+        majEcoutePosition()
         cacherClavier()
         renduALaCarte()
         if (EnregistrementGps.actif) majEtatTrace()
@@ -3330,42 +3355,82 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Les mises à jour de position, GPS et réseau : elles tournent tant que
-     * l'écran existe, pour le point bleu et pour la trace. Le GPS ne dit rien
-     * quand il est coupé ; le message du bouton le rappelle.
+     * Les mises à jour de position de l'écran : elles suivent le mode courant
+     * (voir ProfilsPosition.kt), et le GPS ne dit rien quand il est coupé.
      */
     private fun demarrerPosition() {
-        if (ecoutePosition != null || !aPosition()) return
+        majEcoutePosition()
+        dernierPointConnu()?.let { afficherPosition(it) }
+    }
+
+    /**
+     * Choisit le profil d'écoute du mode courant : passif au repos, GPS seul
+     * pour l'itinéraire suivi, GPS et réseau le temps d'un recentrage, aucun
+     * pour l'écran pendant une trace (ServiceTrace tient déjà le GPS).
+     */
+    private fun majEcoutePosition() {
+        if (isDestroyed || !ecranActif) return
+        if (!aPosition()) {
+            arreterPosition()
+            return
+        }
+        val mode = when {
+            EnregistrementGps.actif -> ModePosition.TRACE
+            recherchePosition -> ModePosition.RECENTRER
+            modeItineraire -> ModePosition.ITINERAIRE
+            else -> ModePosition.REPOS
+        }
+        val profil = profilPosition(mode)
+        if (profil == profilPositionCourant && ecoutePosition != null) return
+        arreterPosition()
+        if (!profil.gps && !profil.reseau && !profil.passif) return
         val ecoute = object : LocationListener {
             override fun onLocationChanged(location: Location) = surPosition(location)
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
             override fun onProviderEnabled(provider: String) {}
             override fun onProviderDisabled(provider: String) {}
         }
+        val fournisseurs = buildList {
+            if (profil.gps) add(LocationManager.GPS_PROVIDER)
+            if (profil.reseau) add(LocationManager.NETWORK_PROVIDER)
+            if (profil.passif) add(LocationManager.PASSIVE_PROVIDER)
+        }
         var posee = false
-        for (fournisseur in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+        for (fournisseur in fournisseurs) {
             try {
-                gestionnairePosition.requestLocationUpdates(fournisseur, 1_000L, 0f, ecoute,
-                    Looper.getMainLooper())
+                gestionnairePosition.requestLocationUpdates(fournisseur, profil.intervalleMs,
+                    profil.distanceM, ecoute, Looper.getMainLooper())
                 posee = true
             } catch (e: SecurityException) {
                 // permission retirée entre-temps : pas de position
             } catch (e: Exception) {
-                // fournisseur absent : l'autre suffit
+                // fournisseur absent : les autres suffisent
             }
         }
-        if (posee) ecoutePosition = ecoute
-        dernierPointConnu()?.let { surPosition(it) }
+        if (posee) {
+            ecoutePosition = ecoute
+            profilPositionCourant = profil
+        }
     }
 
     private fun arreterPosition() {
-        val ecoute = ecoutePosition ?: return
+        val ecoute = ecoutePosition
+        ecoutePosition = null
+        profilPositionCourant = null
+        if (ecoute == null) return
         try {
             gestionnairePosition.removeUpdates(ecoute)
         } catch (e: Exception) {
             // permission retirée entre-temps
         }
-        ecoutePosition = null
+    }
+
+    /** Un point précis trouvé (ou le délai écoulé) : le GPS de recentrage se rend. */
+    private fun terminerRecherchePosition() {
+        if (!recherchePosition) return
+        recherchePosition = false
+        planificateur.removeCallbacks(finRecherchePosition)
+        majEcoutePosition()
     }
 
     private fun dernierPointConnu(): Location? {
@@ -3387,15 +3452,15 @@ class MainActivity : Activity() {
         false
     }
 
-    /**
-     * Une position reçue par l'écran : le point bleu et le recentrage. La
-     * trace, elle, reçoit ses points de ServiceTrace, qui tourne aussi écran
-     * éteint.
-     */
-    private fun surPosition(location: Location) {
-        if (isDestroyed) return
+    /** Le point bleu et le recentrage, sans recalcul d'itinéraire (dernier point connu). */
+    private fun afficherPosition(location: Location) {
         val precision = if (location.hasAccuracy()) location.accuracy else 0f
-        val point = GeoPoint(location.latitude, location.longitude)
+        afficherPosition(location.latitude, location.longitude, precision)
+    }
+
+    private fun afficherPosition(lat: Double, lon: Double, precision: Float) {
+        if (isDestroyed) return
+        val point = GeoPoint(lat, lon)
         positionOverlay?.apply {
             position = point
             this.precision = precision
@@ -3405,7 +3470,30 @@ class MainActivity : Activity() {
             centrerDesQuePosition = false
             centrerCarte(point)
         }
-        if (modeItineraire) recalculerItineraire(point)
+    }
+
+    /**
+     * Une position reçue : le point bleu, le recentrage et, en itinéraire
+     * suivi, le recalcul vers la destination. La trace, elle, reçoit ses
+     * points de ServiceTrace, qui tourne aussi écran éteint.
+     */
+    private fun surPosition(location: Location) {
+        val precision = if (location.hasAccuracy()) location.accuracy else 0f
+        surPosition(location.latitude, location.longitude, precision)
+    }
+
+    private fun surPosition(lat: Double, lon: Double, precision: Float) {
+        if (isDestroyed) return
+        afficherPosition(lat, lon, precision)
+        if (recherchePosition &&
+            (precision <= 0f || precision <= PRECISION_RECHERCHE_POSITION))
+            terminerRecherchePosition()
+        if (modeItineraire) recalculerItineraire(GeoPoint(lat, lon), precision)
+    }
+
+    /** Une position brute de ServiceTrace pendant une trace : même rôle que l'écoute de l'écran. */
+    private val surPositionTrace: (Double, Double, Float, Long) -> Unit = { lat, lon, precision, _ ->
+        if (!isDestroyed) surPosition(lat, lon, precision)
     }
 
     /** Un point retenu par ServiceTrace : l'écran visible le dessine. */
@@ -3426,6 +3514,11 @@ class MainActivity : Activity() {
                 centrerDesQuePosition = true
                 etat.setText(if (gpsActif()) R.string.position_recherchee else R.string.gps_inactif)
             }
+            // Un point précis, le temps de trouver la position ; ensuite le GPS se rend.
+            recherchePosition = true
+            planificateur.removeCallbacks(finRecherchePosition)
+            planificateur.postDelayed(finRecherchePosition, DELAI_RECHERCHE_POSITION_MS)
+            majEcoutePosition()
         }
     }
 
@@ -3460,6 +3553,8 @@ class MainActivity : Activity() {
         // Un itinéraire suivi reste affiché pendant l'enregistrement, ses repères compris.
         if (!modeItineraire) effacerReperes()
         majBoutonTrace()
+        // Le service tient désormais le GPS : l'écran cesse de le demander pour lui.
+        majEcoutePosition()
         appliquerAffichage()
         if (modeItineraire) majEtatTrace() else etat.setText(R.string.trace_demarree)
         if (!gpsActif()) Toast.makeText(this, R.string.gps_inactif, Toast.LENGTH_LONG).show()
@@ -3467,7 +3562,10 @@ class MainActivity : Activity() {
 
     private fun arreterEnregistrement() {
         ServiceTrace.arreter(this)
-        val trace = EnregistrementGps.arreter() ?: return
+        val trace = EnregistrementGps.arreter()
+        // L'écran reprend le GPS s'il suit encore un itinéraire ; sinon il redevient passif.
+        majEcoutePosition()
+        if (trace == null) return
         val fichier = EnregistrementGps.fichier
         majBoutonTrace()
         if (trace.taille == 0) {
@@ -4021,7 +4119,9 @@ class MainActivity : Activity() {
         arreter.visibility = if (interruptible && !discret) View.VISIBLE else View.GONE
         arreter.setOnClickListener { arret.set(true) }
         appliquerAffichage()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Seuls les téléchargements et transferts longs gardent l'écran allumé :
+        // un calcul d'itinéraire ou la lecture du catalogue suit son cours sans lui.
+        if (interruptible) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         EXECUTEUR.execute {
             var reussie = false
             var interrompue = false
@@ -4040,7 +4140,7 @@ class MainActivity : Activity() {
                 etat.text = bilan
                 progression.visibility = View.GONE
                 arreter.visibility = View.GONE
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (interruptible) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 if (discret && reussie) {
                     // Rien à dire : l'écran reste tel quel, sans bilan éphémère.
                     appliquerAffichage()
@@ -4056,8 +4156,9 @@ class MainActivity : Activity() {
                     }, 5000)
                 }
                 val reprendre = aReprendre
+                val reprendreSansDenivele = aReprendreSansDenivele
                 ensuite?.invoke(reussie)
-                if (reprendre && !enCours.get()) avancer()
+                if (reprendre && !enCours.get()) avancer(reprendreSansDenivele)
                 // « Arrêter » pendant une récupération l'arrête toute ; sinon la suivante part.
                 if (interrompue) recuperations.clear()
                 if (!enCours.get()) recuperations.removeFirstOrNull()?.invoke()
@@ -4234,8 +4335,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume(); carte.onResume()
+        ecranActif = true
+        EnregistrementGps.abonnerPosition(surPositionTrace)
         // La position ne se demande pas au lancement : sans autorisation,
-        // demarrerPosition ne fait rien.
+        // demarrerPosition ne fait rien, et au repos seul le fournisseur passif écoute.
         demarrerPosition()
         EnregistrementGps.abonner(surPointTrace)
         if (EnregistrementGps.actif) {
@@ -4254,9 +4357,15 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         reglages.vue = Triple(carte.mapCenter.latitude, carte.mapCenter.longitude, carte.zoomLevelDouble)
+        ecranActif = false
+        if (recherchePosition) {
+            recherchePosition = false
+            planificateur.removeCallbacks(finRecherchePosition)
+        }
         // L'écran caché n'a plus besoin du point bleu : le GPS se repose, et une
         // trace en cours continue dans ServiceTrace.
         EnregistrementGps.desabonner(surPointTrace)
+        EnregistrementGps.desabonnerPosition(surPositionTrace)
         arreterPosition()
         carte.onPause(); super.onPause()
     }
@@ -4301,8 +4410,6 @@ class MainActivity : Activity() {
         private const val COULEUR_ITINERAIRE = 0xff1565c0.toInt()
         private const val FLECHE_DP = 14          // la pastille de la page, 14 px
         private const val ZOOM_FLECHES = 12.0     // afficherFleches sur la page
-        /** Déplacement GPS en deçà duquel l'itinéraire suivi n'est pas recalculé. */
-        private const val SEUIL_RECALCUL_ITINERAIRE = 5.0
         /** Une clé IGN valide, comme le réglage du PC : lettres, chiffres, _ et -, 100 au plus. */
         private val CLE_IGN = Regex("[A-Za-z0-9_-]{0,100}")
         /** Le zoom des tuiles vectorielles du lot, et celui où la page montre les calques. */
