@@ -136,11 +136,12 @@ dans Téléchargements, comme un itinéraire planifié. [Tout sur l'application
 Android](android/README.md).
 
 **L'appui long et les points nommés.** Un appui long sur la carte donne ses
-coordonnées, l'itinéraire depuis la position GPS — même pendant un
-enregistrement —, « Ajouter un point ici » avec son nom, la copie des
-coordonnées et la navigation par une autre application. Les points nommés se
-retrouvent dans « Mes points », sont dessinés sur la carte et, pendant un
-enregistrement, entrent aussi dans le GPX de la trace.
+coordonnées, l'itinéraire depuis la position GPS — affiché seul, recalculé
+quand le GPS bouge et arrêté par un bouton rond bleu —, « Ajouter un point
+ici » avec son nom, la copie des coordonnées et la navigation par une autre
+application. Les points nommés se retrouvent dans « Mes points », sont dessinés
+sur la carte et, pendant un enregistrement, entrent aussi dans le GPX de la
+trace.
 
 <img src="docs/images/telephone-tracer.png" alt="Un parcours tracé sur le téléphone, avec son relief et sa légende" width="260">
 

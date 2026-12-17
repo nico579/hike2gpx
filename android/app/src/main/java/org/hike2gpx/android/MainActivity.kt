@@ -158,11 +158,18 @@ class MainActivity : Activity() {
     private var positionOverlay: PositionOverlay? = null
     private lateinit var boutonPosition: BoutonRond
     private lateinit var boutonTrace: BoutonRond
+    private lateinit var boutonItineraire: BoutonRond
     private lateinit var boutonMenu: BoutonRond
     private var commandesCarte: LinearLayout? = null
     private var commandesTrace: LinearLayout? = null
     /** La planification n'affiche ses commandes que lorsqu'on la choisit dans le menu. */
     private var modePlan = false
+    /**
+     * L'itinéraire depuis la position : affiché seul, sans les commandes de
+     * création, et recalculé à chaque déplacement du GPS vers sa destination.
+     */
+    private var modeItineraire = false
+    private var destinationItineraire: GeoPoint? = null
     /** La recherche de ville se referme après le choix d'une ville. */
     private var modeRecherche = false
     /**
@@ -510,10 +517,19 @@ class MainActivity : Activity() {
                 }
             }
         }
+        boutonItineraire = BoutonRond(this, BoutonRond.Genre.ITINERAIRE).apply {
+            contentDescription = getString(R.string.bouton_itineraire_stop)
+            setOnClickListener { arreterItineraire() }
+        }
         boutonMenu = BoutonRond(this, BoutonRond.Genre.MENU).apply {
             contentDescription = getString(R.string.bouton_menu)
             setOnClickListener { ouvrirMenu() }
         }
+        // Le bleu au-dessus du rouge quand une trace et un itinéraire suivent
+        // ensemble la position ; le rouge reste au ras du pouce.
+        commandesTrace!!.addView(boutonItineraire, LinearLayout.LayoutParams(cote, cote).apply {
+            bottomMargin = dp(12)
+        })
         commandesTrace!!.addView(boutonTrace, LinearLayout.LayoutParams(cote, cote))
         commandesCarte!!.addView(boutonMenu, LinearLayout.LayoutParams(cote, cote).apply {
             rightMargin = dp(12)
@@ -712,11 +728,11 @@ class MainActivity : Activity() {
         // La recherche se referme dès qu'elle a situé son point : le bandeau ne
         // revient que pour une tâche de fond, un enregistrement ou un mode choisi.
         val replie = rechercheRepliee && !tacheAffichee && !enregistre
-        val haut = (modePlan || modeRecherche || enregistre || tacheAffichee) && !replie
+        val haut = (modePlan || modeItineraire || modeRecherche || enregistre || tacheAffichee) && !replie
         bandeauHaut.visibility = if (!bandeauxMasques && haut) View.VISIBLE else View.GONE
         rechercheVille?.visibility =
             if (!enregistre && modeRecherche) View.VISIBLE else View.GONE
-        etat.visibility = if (modePlan || enregistre || tacheAffichee) View.VISIBLE else View.GONE
+        etat.visibility = if (modePlan || modeItineraire || enregistre || tacheAffichee) View.VISIBLE else View.GONE
         // La légende suit la coche des réglages ; le double tap la cache avec les bandeaux.
         legende?.visibility = if (!bandeauxMasques && reglages.legende && !legendeVide) View.VISIBLE else View.GONE
         bandeauBas.visibility = if (!bandeauxMasques && modePlan) View.VISIBLE else View.GONE
@@ -2289,7 +2305,11 @@ class MainActivity : Activity() {
         rechercheRepliee = false
         // La planification se commande au menu : sa barre doit être là, même
         // si un double tap avait masqué les bandeaux pour laisser la carte seule.
-        if (modePlan) bandeauxMasques = false
+        if (modePlan) {
+            bandeauxMasques = false
+            modeItineraire = false
+            destinationItineraire = null
+        }
         majBoutonTrace()
         if (modePlan) {
             dessinerPoints()
@@ -3192,7 +3212,11 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** L'itinéraire de hike2gpx de la position GPS jusqu'au point : la planification, ses deux points posés. */
+    /**
+     * L'itinéraire de hike2gpx de la position GPS jusqu'au point : il s'affiche
+     * seul, sans les commandes de création, et se recalcule quand la position
+     * GPS bouge. Le bouton bleu (ou Retour) arrête le suivi.
+     */
     private fun itineraireVers(p: GeoPoint) {
         if (lotAuPoint(horsLigne.lots(), p.latitude, p.longitude) == null) {
             // La même question que la planification ; la zone installée, l'itinéraire part.
@@ -3206,13 +3230,55 @@ class MainActivity : Activity() {
                 etat.visibility = View.VISIBLE
                 return@avecPosition
             }
-            if (!modePlan) basculerPlanification()
-            if (!modePlan) return@avecPosition          // planification refusée (trace en cours), déjà expliqué
+            // Sort de la planification complète : ici on ne fait qu'afficher
+            // l'itinéraire depuis la position, sans barre de création.
+            modePlan = false
+            modeRecherche = false
+            rechercheRepliee = false
+            bandeauxMasques = false
+            modeItineraire = true
+            destinationItineraire = p
+            cacherClavier()
+            majBoutonTrace()
             points.clear()
             effacerTrace()
             ajouterPoint(Point(ici.latitude, ici.longitude))
             ajouterPoint(Point(p.latitude, p.longitude))
+            appliquerAffichage()
         }
+    }
+
+    /**
+     * La position GPS a bougé pendant un itinéraire suivi : le départ est
+     * déplacé sur la nouvelle position et l'itinéraire repart vers la même
+     * destination. Un GPS immobile qui répète la même position ne relance rien.
+     */
+    private fun recalculerItineraire(point: GeoPoint) {
+        if (!modeItineraire) return
+        val destination = destinationItineraire ?: return
+        if (points.size < 2) return
+        val depart = points[0]
+        if (distanceMetres(depart.lat, depart.lon, point.latitude, point.longitude) <
+            SEUIL_RECALCUL_ITINERAIRE) return
+        points[0] = Point(point.latitude, point.longitude)
+        points[1] = Point(destination.latitude, destination.longitude)
+        dessinerPoints()
+        avancer()
+    }
+
+    /** Arrête l'itinéraire suivi depuis la position : efface le tracé et ses repères. */
+    private fun arreterItineraire() {
+        if (!modeItineraire) return
+        modeItineraire = false
+        destinationItineraire = null
+        points.clear()
+        effacerReperes()
+        effacerTrace()
+        majBoutonTrace()
+        cacherClavier()
+        renduALaCarte()
+        if (EnregistrementGps.actif) majEtatTrace()
+        appliquerAffichage()
     }
 
     /** La navigation d'une autre application, par le lien geo: standard (RFC 5870). */
@@ -3339,6 +3405,7 @@ class MainActivity : Activity() {
             centrerDesQuePosition = false
             centrerCarte(point)
         }
+        if (modeItineraire) recalculerItineraire(point)
     }
 
     /** Un point retenu par ServiceTrace : l'écran visible le dessine. */
@@ -3390,10 +3457,11 @@ class MainActivity : Activity() {
         modePlan = false
         modeRecherche = false
         rechercheRepliee = false
-        effacerReperes()
+        // Un itinéraire suivi reste affiché pendant l'enregistrement, ses repères compris.
+        if (!modeItineraire) effacerReperes()
         majBoutonTrace()
         appliquerAffichage()
-        etat.setText(R.string.trace_demarree)
+        if (modeItineraire) majEtatTrace() else etat.setText(R.string.trace_demarree)
         if (!gpsActif()) Toast.makeText(this, R.string.gps_inactif, Toast.LENGTH_LONG).show()
     }
 
@@ -3457,7 +3525,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 trace.profil = profil
-                etat.text = listOf(resumeTrace(trace), if (modePlan) bilanItineraire else "")
+                etat.text = listOf(resumeTrace(trace), if (modePlan || modeItineraire) bilanItineraire else "")
                     .filter { it.isNotEmpty() }.joinToString("\n")
                 val adresse = if (octets != null && fichier != null &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
@@ -3613,6 +3681,7 @@ class MainActivity : Activity() {
             plan -> R.string.menu_terminer_plan
             else -> R.string.bouton_trace
         })
+        boutonItineraire.visibility = if (modeItineraire) View.VISIBLE else View.GONE
     }
 
     /** La ligne de l'enregistrement en cours, ou vide sans enregistrement. */
@@ -3641,7 +3710,7 @@ class MainActivity : Activity() {
     private fun majEtatTrace() {
         val ligne = ligneEnregistrement()
         if (ligne.isEmpty()) return
-        etat.text = listOf(ligne, if (modePlan) bilanItineraire else "")
+        etat.text = listOf(ligne, if (modePlan || modeItineraire) bilanItineraire else "")
             .filter { it.isNotEmpty() }.joinToString("\n")
     }
 
@@ -4132,8 +4201,12 @@ class MainActivity : Activity() {
         setOnClickListener { action() }
     }.avecIcone(icone, rouge)
 
-    /** Quitte la planification ou la recherche ; faux s'il n'y en avait pas. */
+    /** Quitte la planification, l'itinéraire suivi ou la recherche ; faux s'il n'y en avait pas. */
     private fun quitterModes(): Boolean {
+        if (modeItineraire) {
+            arreterItineraire()
+            return true
+        }
         if (!modePlan && !modeRecherche) return false
         modePlan = false
         modeRecherche = false
@@ -4228,6 +4301,8 @@ class MainActivity : Activity() {
         private const val COULEUR_ITINERAIRE = 0xff1565c0.toInt()
         private const val FLECHE_DP = 14          // la pastille de la page, 14 px
         private const val ZOOM_FLECHES = 12.0     // afficherFleches sur la page
+        /** Déplacement GPS en deçà duquel l'itinéraire suivi n'est pas recalculé. */
+        private const val SEUIL_RECALCUL_ITINERAIRE = 5.0
         /** Une clé IGN valide, comme le réglage du PC : lettres, chiffres, _ et -, 100 au plus. */
         private val CLE_IGN = Regex("[A-Za-z0-9_-]{0,100}")
         /** Le zoom des tuiles vectorielles du lot, et celui où la page montre les calques. */

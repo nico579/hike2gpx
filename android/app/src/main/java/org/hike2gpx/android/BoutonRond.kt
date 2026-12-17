@@ -11,10 +11,11 @@ import kotlin.math.min
 /**
  * Un bouton rond posé sur la carte, comme ceux de Locus Map : sombre pour
  * recentrer sur le GPS, vert pour démarrer une trace, rouge avec un carré
- * pendant l'enregistrement. Les icônes sont dessinées, sans image à charger.
+ * pendant l'enregistrement, bleu avec un carré pendant un itinéraire suivi
+ * depuis la position. Les icônes sont dessinées, sans image à charger.
  */
 class BoutonRond(context: Context, val genre: Genre) : View(context) {
-    enum class Genre { POSITION, TRACE, MENU }
+    enum class Genre { POSITION, TRACE, ITINERAIRE, MENU }
 
     /** Pour le bouton de trace : vrai quand un enregistrement est en cours. */
     var enregistre = false
@@ -55,6 +56,7 @@ class BoutonRond(context: Context, val genre: Genre) : View(context) {
         fond.color = when {
             genre == Genre.TRACE && enregistre -> 0xffd32f2f.toInt()
             genre == Genre.TRACE -> 0xff689f38.toInt()
+            genre == Genre.ITINERAIRE -> 0xff1976d2.toInt()
             // Semi-transparents comme les commandes de Locus Map : la carte
             // reste lisible dessous.
             else -> 0xaa263238.toInt()
@@ -65,6 +67,7 @@ class BoutonRond(context: Context, val genre: Genre) : View(context) {
             Genre.POSITION -> dessinerCroix(canvas, cx, cy, rayon)
             Genre.TRACE -> if (enregistre) dessinerCarre(canvas, cx, cy, rayon)
             else dessinerTriangle(canvas, cx, cy, rayon)
+            Genre.ITINERAIRE -> dessinerCarre(canvas, cx, cy, rayon)
             Genre.MENU -> dessinerMenu(canvas, cx, cy, rayon)
         }
     }

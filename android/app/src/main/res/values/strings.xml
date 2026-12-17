@@ -252,6 +252,7 @@
     <string name="bouton_position">Centre on my GPS position</string>
     <string name="bouton_trace">Record a GPS track</string>
     <string name="bouton_trace_stop">Stop the GPS track</string>
+    <string name="bouton_itineraire_stop">Stop the followed route</string>
     <string name="trace_demarree">GPS track started: the phone is recording points.</string>
     <string name="trace_sans_point">No point kept: the track was not saved.</string>
     <string name="trace_canal">GPS track recording</string>
