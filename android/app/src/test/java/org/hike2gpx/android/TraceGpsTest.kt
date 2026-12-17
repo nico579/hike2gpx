@@ -24,6 +24,15 @@ class TraceGpsTest {
         assertEquals(1_000L, intervalleGps(null))
     }
 
+    @Test fun le_gps_se_demande_aussi_a_la_distance_du_filtre_avec_une_marge() {
+        // 10 m dans le filtre : 9,5 m demandés au GPS, pour ne pas perdre un point
+        // tout juste à la distance par un écart d'arrondi.
+        assertEquals(9.5f, distanceGps(10.0), 0.0001f)
+        assertEquals(0f, distanceGps(0.0), 0f)
+        assertEquals(0f, distanceGps(0.4), 0f)
+        assertEquals(0f, distanceGps(null), 0f)
+    }
+
     @Test fun le_premier_point_ne_respecte_que_la_precision() {
         val trace = TraceGps()
         assertFalse(trace.ajouter(43.0, 6.0, null, 0L, 150.0))

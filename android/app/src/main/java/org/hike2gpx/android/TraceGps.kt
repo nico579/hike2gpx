@@ -24,6 +24,16 @@ data class PointTrace(val lat: Double, val lon: Double, val altitude: Double?, v
  */
 fun intervalleGps(dureeMin: Long?): Long = maxOf(1_000L, (dureeMin ?: 1_000L) - 1_000L)
 
+/**
+ * La distance minimale à demander au GPS, en mètres, pour un filtre de trace
+ * de [distanceMin] mètres : un demi-mètre de moins, pour qu'un point calculé
+ * par le GPS tout juste à la distance ne soit pas refusé par le filtre
+ * (haversine). Zéro quand aucune distance n'est exigée.
+ */
+fun distanceGps(distanceMin: Double?): Float =
+    if (distanceMin == null || distanceMin <= 0.0) 0f
+    else maxOf(0.0, distanceMin - 0.5).toFloat()
+
 fun distanceMetres(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
     val rayon = 6_371_000.0
     val dLat = Math.toRadians(lat2 - lat1)
@@ -137,6 +147,7 @@ object EnregistrementGps {
 
     private var journal: FileOutputStream? = null
     private val observateurs = mutableSetOf<() -> Unit>()
+    private val observateursPosition = mutableSetOf<(Double, Double, Float, Long) -> Unit>()
 
     val actif: Boolean get() = trace != null
 
@@ -202,6 +213,23 @@ object EnregistrementGps {
     fun abonner(observateur: () -> Unit) { observateurs.add(observateur) }
 
     fun desabonner(observateur: () -> Unit) { observateurs.remove(observateur) }
+
+    /**
+     * Une position brute reçue par ServiceTrace, même si le filtre de la trace
+     * l'écarte : l'écran s'en sert pour le point bleu et l'itinéraire suivi,
+     * sans demander un second GPS.
+     */
+    fun positionRecue(lat: Double, lon: Double, precision: Float, instant: Long) {
+        observateursPosition.toList().forEach { it(lat, lon, precision, instant) }
+    }
+
+    fun abonnerPosition(observateur: (Double, Double, Float, Long) -> Unit) {
+        observateursPosition.add(observateur)
+    }
+
+    fun desabonnerPosition(observateur: (Double, Double, Float, Long) -> Unit) {
+        observateursPosition.remove(observateur)
+    }
 
     private fun fermerJournal() {
         try {

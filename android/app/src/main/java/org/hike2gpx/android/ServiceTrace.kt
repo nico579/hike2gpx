@@ -80,8 +80,10 @@ class ServiceTrace : Service() {
             override fun onProviderDisabled(provider: String) {}
         }
         try {
-            gestionnaire.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalleGps(EnregistrementGps.trace?.dureeMin),
-                0f, nouvelle, Looper.getMainLooper())
+            val trace = EnregistrementGps.trace
+            gestionnaire.requestLocationUpdates(LocationManager.GPS_PROVIDER,
+                intervalleGps(trace?.dureeMin), distanceGps(trace?.distanceMin),
+                nouvelle, Looper.getMainLooper())
             ecoute = nouvelle
         } catch (e: SecurityException) {
             // permission retirée : rien à enregistrer
@@ -103,9 +105,12 @@ class ServiceTrace : Service() {
     /** Une position reçue : un dernier point connu peut dater de la veille. */
     private fun surPosition(location: Location) {
         if (System.currentTimeMillis() - location.time > 120_000) return
+        val precision = if (location.hasAccuracy()) location.accuracy else null
+        EnregistrementGps.positionRecue(location.latitude, location.longitude,
+            precision ?: 0f, location.time)
         EnregistrementGps.ajouter(location.latitude, location.longitude,
             if (location.hasAltitude()) location.altitude else null, location.time,
-            if (location.hasAccuracy()) location.accuracy.toDouble() else null)
+            precision?.toDouble())
     }
 
     private fun notification(): Notification {

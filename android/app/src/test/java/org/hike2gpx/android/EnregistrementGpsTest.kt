@@ -48,6 +48,17 @@ class EnregistrementGpsTest {
         assertEquals(1, appels)
     }
 
+    @Test fun les_ecrans_suivent_la_position_brute_meme_refusee_par_le_filtre() {
+        demarrer()
+        var recues = 0
+        val observateur: (Double, Double, Float, Long) -> Unit = { _, _, _, _ -> recues += 1 }
+        EnregistrementGps.abonnerPosition(observateur)
+        EnregistrementGps.positionRecue(43.30, 5.70, 5f, 1_000L)
+        EnregistrementGps.desabonnerPosition(observateur)
+        EnregistrementGps.positionRecue(43.31, 5.71, 5f, 2_000L)
+        assertEquals(1, recues)
+    }
+
     @Test fun une_derniere_ligne_coupee_est_ignoree() {
         val journal = File(dossier.root, "trace.gpx.journal")
         journal.writeText("43.3;5.7;650.0;1000\n43.31;5.71;;2000\n43.3")

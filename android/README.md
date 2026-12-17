@@ -107,10 +107,20 @@ itinéraires » règle l'enregistrement : distance minimale entre deux points
 retenu que si le GPS est plus précis que la déviation, et si la distance et la
 durée depuis le point précédent sont toutes deux atteintes ; le premier point
 n'a que la précision à respecter. Un changement de réglage s'applique au point
-suivant, même pendant un enregistrement. La localisation n'est demandée qu'au
-premier appui sur le bouton de position ou au démarrage d'une trace, jamais au
-lancement. La trace enregistrée s'affiche en orange, au-dessus de l'itinéraire
-bleu.
+suivant, même pendant un enregistrement. Au repos, l'écran n'active ni le GPS
+ni le réseau : il n'écoute que le fournisseur passif, qui reçoit les positions
+déjà calculées pour d'autres applications, et le point bleu garde le dernier
+point connu. Le bouton de position demande un point précis (GPS et réseau)
+pendant 15 s au plus, puis rend le GPS. Pendant un itinéraire suivi, seul le
+GPS est demandé, toutes les 2 s et à partir de 4 m ; chaque déplacement d'au
+moins 5 m recalcule l'itinéraire vers la même destination sans refaire le
+dénivelé, et un point trop imprécis (plus de 100 m) ne déplace pas le départ.
+Pendant une trace, ServiceTrace est seul à demander le GPS, au rythme du filtre
+(durée et distance minimales comprises) : l'écran suit ses positions brutes
+sans redemander le GPS, ce qui évite deux écoutes en parallèle. Seuls les
+téléchargements et transferts longs gardent l'écran allumé ; un calcul
+d'itinéraire ou la lecture du catalogue suit son cours sans lui. La trace
+enregistrée s'affiche en orange, au-dessus de l'itinéraire bleu.
 
 Un appui long sur la carte ouvre le menu du point, comme le clic droit du PC :
 ses coordonnées en titre, « Itinéraire depuis ma position », « Ajouter un point
@@ -136,8 +146,8 @@ service de premier plan (type `location`) tient le GPS, avec
 une notification « Trace GPS en cours » qui rouvre l'application. Sans lui,
 Android ne donne plus que quelques positions par heure à une application en
 arrière-plan. Pour ménager la batterie, il ne demande que le GPS, sans le
-réseau, et au rythme des réglages de la trace (10 s par défaut) plutôt que
-chaque seconde : écran éteint, chaque position reçue réveille le processeur.
+réseau, et au rythme des réglages de la trace (10 s et 10 m par défaut) plutôt
+que chaque seconde : écran éteint, chaque position reçue réveille le processeur.
 Chaque point retenu est aussi écrit aussitôt dans
 `traces/<trace>.gpx.journal` et synchronisé sur disque : si Android tue
 l'application ou si la batterie lâche, le GPX est refait au lancement suivant,
