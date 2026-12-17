@@ -99,8 +99,9 @@ semi-transparents : celui à trois traits ouvre le menu, et celui de la position
 recentre la carte sur le GPS, avec le point bleu et son halo de précision. Le
 démarrage d'une trace passe par « Enregistrer un parcours » : pendant
 l'enregistrement, un bouton rond rouge apparaît en bas à droite pour arrêter
-(carré) sans rouvrir le menu, et le GPX est rangé dans
-`traces/`, avec l'heure et l'altitude de chaque point. La page « Gestion des
+(carré) sans rouvrir le menu ; pendant un itinéraire suivi depuis la position,
+un bouton rond bleu, lui aussi avec un carré blanc, arrête le suivi. Le GPX
+est rangé dans `traces/`, avec l'heure et l'altitude de chaque point. La page « Gestion des
 itinéraires » règle l'enregistrement : distance minimale entre deux points
 (10 m), durée minimale (10 s) et déviation GPS maximale (100 m). Un point n'est
 retenu que si le GPS est plus précis que la déviation, et si la distance et la
@@ -114,10 +115,14 @@ bleu.
 Un appui long sur la carte ouvre le menu du point, comme le clic droit du PC :
 ses coordonnées en titre, « Itinéraire depuis ma position », « Ajouter un point
 ici », « Copier les coordonnées » et « Naviguer avec une autre application »
-(lien `geo:`). L'itinéraire fonctionne aussi pendant un enregistrement : la
-ligne de la trace reste au-dessus de celle de l'itinéraire dans le bandeau, et
-quitter la planification en route ne propose pas d'enregistrer le GPX ; le
-bouton rond rouge arrête l'enregistrement avant tout. Un point nommé garde le
+(lien `geo:`). « Itinéraire depuis ma position » affiche l'itinéraire seul, sans
+les commandes de création (ni barre Retirer / Effacer / Revenir, ni courbe du
+dénivelé) ; il se recalcule quand la position GPS change, vers la même
+destination, et le bouton rond bleu à carré blanc (ou Retour) arrête le suivi.
+Il fonctionne aussi pendant un enregistrement : les boutons ronds rouge et bleu
+sont alors tous deux là, et la ligne de la trace reste au-dessus de celle de
+l'itinéraire dans le bandeau ; quitter la planification en route ne propose pas
+d'enregistrer le GPX. Un point nommé garde le
 nom saisi et le lieu choisi dans `traces/points.json`. Chacun est un repère de
 la carte, un toucher montre son nom et ses coordonnées ; la page « Mes points »
 les liste du plus récent au plus ancien, et un toucher sur un point propose de

@@ -127,10 +127,10 @@ screen off included. When you stop, the track goes by itself to Downloads, like
 a planned route. [All about the Android app](android/README.md).
 
 **Long-press and named points.** A long press on the map gives its coordinates,
-a route from the GPS position — even while recording —, "Add a point here" with
-a name, copying the coordinates and navigating with another app. Named points
-are listed in "My points", drawn on the map and, while recording, also go into
-the track's GPX.
+a route from the GPS position — shown alone, recalculated as the GPS moves and
+stopped by a blue round button —, "Add a point here" with a name, copying the
+coordinates and navigating with another app. Named points are listed in "My
+points", drawn on the map and, while recording, also go into the track's GPX.
 
 <img src="docs/images/en/telephone-tracer.png" alt="A route planned on the phone, with its profile and legend" width="260">
 

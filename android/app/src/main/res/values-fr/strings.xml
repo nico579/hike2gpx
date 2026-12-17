@@ -250,6 +250,7 @@
     <string name="bouton_position">Me centrer sur ma position GPS</string>
     <string name="bouton_trace">Enregistrer une trace GPS</string>
     <string name="bouton_trace_stop">Arrêter la trace GPS</string>
+    <string name="bouton_itineraire_stop">Arrêter l’itinéraire suivi</string>
     <string name="trace_demarree">Trace GPS démarrée : le téléphone relève les points.</string>
     <string name="trace_sans_point">Aucun point retenu : la trace n’a pas été enregistrée.</string>
     <string name="trace_canal">Enregistrement de trace GPS</string>
