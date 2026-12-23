@@ -3687,7 +3687,9 @@ class MainActivity : Activity() {
         val envoi = Intent(Intent.ACTION_SEND).apply {
             type = "application/gpx+xml"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, fichier?.nameWithoutExtension ?: nom)
+            // Le nom entier : Google Drive enregistre le fichier sous ce sujet, et
+            // sans l'extension le GPX n'y est plus reconnu.
+            putExtra(Intent.EXTRA_SUBJECT, nom)
             putExtra(Intent.EXTRA_TEXT, resume)
             // Certaines applications ne lisent l'autorisation que par le clipData.
             clipData = ClipData.newRawUri(nom, uri)
