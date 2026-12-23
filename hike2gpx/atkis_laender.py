@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import re
+import urllib.error
 from pathlib import Path
 
 from . import __version__, en_bloc
@@ -77,6 +78,10 @@ def laender_de_zone(sud: float, ouest: float, nord: float, est: float) -> list:
                   if s <= nord and n >= sud and o <= est and e >= ouest)
 
 
+def _base(dossier, land: str, fichier: dict) -> Path:
+    return Path(dossier) / DOSSIER / f"{land}_{fichier['date']}.chemins.sqlite"
+
+
 def geopackage(dossier, land: str, fichier: dict, taille=None) -> Path:
     """Les chemins du Land à la date du fichier, téléchargés une fois et gardés
     dans dossier/atkis-laender ; les dates plus anciennes du Land sont
@@ -87,8 +92,7 @@ def geopackage(dossier, land: str, fichier: dict, taille=None) -> Path:
         journal.info("Basis-DLM : téléchargement de %s (%.0f Mo)", complet.name, a_telecharger["octets"] / 1e6)
         en_bloc.telecharger(a_telecharger, complet, essais=8, plages=PLAGES)
         journal.info("Basis-DLM %s : %d chemins gardés", land, _garder_les_chemins(complet, cible))
-    return en_bloc.base_reduite(Path(dossier) / DOSSIER / f"{land}_{fichier['date']}.chemins.sqlite",
-                                f"{land}_*.chemins.sqlite", fabriquer)
+    return en_bloc.base_reduite(_base(dossier, land, fichier), f"{land}_*.chemins.sqlite", fabriquer)
 
 
 def _garder_les_chemins(gpkg: Path, cible: Path) -> int:
@@ -117,6 +121,21 @@ class Lecteur:
             self._fichiers = en_bloc.reponse_gardee(self.dossier, f"{DOSSIER}/fichiers", lambda: fichiers())
         return self._fichiers
 
+    def _geopackage(self, land: str) -> Path:
+        """La base du Land. basemap.de refait ses fichiers chaque nuit et
+        retire ceux de la veille : un fichier disparu (404) fait relire la
+        liste, une fois. Les Länder déjà pris y gardent leur date, sans quoi
+        l'étape suivante les retéléchargerait."""
+        try:
+            return geopackage(self.dossier, land, self.fichiers()[land])
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+        pris = {l: f for l, f in self.fichiers().items() if _base(self.dossier, l, f).is_file()}
+        en_bloc.oublier_reponse(self.dossier, f"{DOSSIER}/fichiers")
+        self._fichiers = en_bloc.reponse_gardee(self.dossier, f"{DOSSIER}/fichiers", lambda: {**fichiers(), **pris})
+        return geopackage(self.dossier, land, self.fichiers()[land])
+
     def laender(self, sud: float, ouest: float, nord: float, est: float) -> list:
         return [land for land in laender_de_zone(sud, ouest, nord, est) if land in self.fichiers()]
 
@@ -130,7 +149,7 @@ class Lecteur:
         s'active que si chaque lecteur de la case sait le faire."""
         for land in self.laender(sud, ouest, nord, est):
             if land not in self._bases:
-                self._bases[land] = geopackage(self.dossier, land, self.fichiers()[land])
+                self._bases[land] = self._geopackage(land)
 
     def __call__(self, sud: float, ouest: float, nord: float, est: float) -> list:
         self.preparer(sud, ouest, nord, est)

@@ -88,6 +88,12 @@ def reponse_gardee(dossier, nom: str, demander):
     return reponse
 
 
+def oublier_reponse(dossier, nom: str) -> None:
+    """Une réponse gardée qui ne vaut plus : reponse_gardee la redemandera."""
+    if dossier is not None:
+        (Path(dossier) / f"{nom}.json").unlink(missing_ok=True)
+
+
 _verrous_global = threading.Lock()
 _verrous = {}
 
