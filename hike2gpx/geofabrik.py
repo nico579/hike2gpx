@@ -238,8 +238,10 @@ class Index:
     def attendre(self, dossier, delai_s: float = 180.0) -> list:
         """Les régions, quitte à attendre l'index s'il est absent : une
         fabrication de lot, contrairement à la page, ne peut pas se contenter
-        d'une liste vide (aucun fournisseur, aucun extrait)."""
+        d'une liste vide (aucun fournisseur, aucun extrait). Demandé exprès, il
+        se retente aussitôt, même après un échec récent (REESSAI_S)."""
         if not self.chemin(dossier).is_file():
+            self._echec = None
             self.preparer(dossier)
             fil = self._fil
             if fil is not None:
@@ -298,8 +300,14 @@ def regions(dossier, **options) -> list:
 
 def regions_attendues(dossier) -> list:
     """Les régions de Geofabrik, quitte à attendre l'index sur une machine
-    neuve : pour la fabrication des lots, pas pour la page."""
-    return INDEX.attendre(dossier)
+    neuve : pour la fabrication des lots, pas pour la page. Sans index, une
+    erreur et jamais une liste vide : elle se lisait « aucun pays, aucun
+    extrait ici », et le serveur a publié ainsi six lots vides (du 2026-11-22
+    au 2026-12-13)."""
+    lues = INDEX.attendre(dossier)
+    if not lues:
+        raise ErreurExtrait("L'index des régions de Geofabrik n'a pas pu être lu : réessayez plus tard.")
+    return lues
 
 
 # ------------------------------------------------------------------ extraits installés
@@ -676,8 +684,32 @@ def _importer_a_part(pbf: Path, base: Path, region: dict, date: str, suivi=None,
 
 
 class ExtraitEcarte(ErreurExtrait):
-    """Extrait trop gros, ou place disque insuffisante : ses tuiles restent
-    sans données, sans nouvel essai jusqu'à la fin du programme."""
+    """Extrait trop gros (TAILLE_MAX) : ses tuiles restent sans données, et il
+    ne se redemande plus (ecartes)."""
+
+
+ECARTES = "ecartes.json"
+_verrou_ecartes = threading.Lock()      # deux extraits s'installent à la fois
+
+
+def ecartes(dossier) -> set:
+    """Les extraits que leur taille a fait écarter depuis moins d'INDEX_TTL_S,
+    notés à côté des extraits installés : le serveur des lots les emporte avec
+    eux d'une tâche à l'autre. Sans cette note, chaque tâche redemandait les
+    Alpes (2,2 Go) à Geofabrik pour relire leur taille, et échouait quand il ne
+    répondait pas (Provence sans lot neuf du 2026-11-10 au 2026-12-20). Une
+    note prise sous une limite plus basse que TAILLE_MAX ne compte plus."""
+    notes = atomique.lire_json(dossier_extraits(dossier) / ECARTES, {})
+    return {identifiant for identifiant, note in (notes if isinstance(notes, dict) else {}).items()
+            if note["limite"] >= TAILLE_MAX and time.time() - note["lu"] < INDEX_TTL_S}
+
+
+def _ecarter(dossier, identifiant: str) -> None:
+    chemin = dossier_extraits(dossier) / ECARTES
+    with _verrou_ecartes:
+        notes = atomique.lire_json(chemin, {})
+        atomique.ecrire_json(chemin, {**(notes if isinstance(notes, dict) else {}),
+                                      identifiant: {"lu": time.time(), "limite": TAILLE_MAX}})
 
 
 def _passagere(exc: BaseException) -> bool:
@@ -715,11 +747,14 @@ def message(exc: BaseException) -> str:
 
 def _verifier_place(octets: int, dossier: Path) -> None:
     """Trois fois la taille de l'extrait : le fichier, la base et l'index des
-    nœuds le temps de l'import."""
+    nœuds le temps de l'import. Un disque plein est une panne de cette
+    machine, qui arrête le lot : écarté comme un extrait trop gros, la région
+    y manquait sans rien dire."""
     if octets > TAILLE_MAX:
         raise ExtraitEcarte(f"extrait trop gros ({octets / 1024 ** 3:.1f} Go)")
     if shutil.disk_usage(dossier).free < 3 * octets:
-        raise ExtraitEcarte(f"place disque insuffisante pour {octets / 1024 ** 2:.0f} Mo")
+        raise ErreurExtrait(f"Place disque insuffisante pour un extrait de {octets / 1024 ** 2:.0f} Mo "
+                            "(trois fois sa taille le temps de l'import).")
 
 
 def _telecharger(url: str, cible: Path, *, suivi=None, ouvrir=None, attendre=time.sleep, continuer=None) -> None:
@@ -803,6 +838,9 @@ def installer(dossier, region: dict, *, suivi=None, ouvrir=None, continuer=None,
         compte = _importer_a_part(pbf, partielle, _a_garder(region),
                                   date, suivi=(lambda n: suivi("import", n)) if suivi else None, continuer=continuer)
         atomique.remplacer(partielle, base)
+    except ExtraitEcarte:
+        _ecarter(dossier, region["id"])
+        raise
     finally:
         _effacer(pbf)
         _effacer(partielle)

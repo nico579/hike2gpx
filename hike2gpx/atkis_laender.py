@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import logging
 import re
-import urllib.request
 from pathlib import Path
 
 from . import __version__, en_bloc
@@ -53,8 +52,8 @@ _FICHIER = re.compile(r'href="(basisviews_bdlm_([A-Z]{2})_EPSG4326_(\d{4}-\d{2}-
 
 
 def _texte(url: str) -> str:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=60) as reponse:
-        return reponse.read().decode("utf-8", "replace")
+    return en_bloc.lire(url, lambda corps: corps.decode("utf-8", "replace"), entetes=AGENT,
+                        nom="Basis-DLM : liste des fichiers")
 
 
 def _taille(url: str) -> int:
@@ -67,6 +66,8 @@ def fichiers(lire=_texte) -> dict:
     for nom, land, date in _FICHIER.findall(lire(LISTE)):
         if land in BORNES and date > resultat.get(land, {}).get("date", ""):
             resultat[land] = {"date": date, "url": LISTE + nom}
+    if not resultat:
+        raise en_bloc.ErreurArchive("Aucun fichier du Basis-DLM dans la liste de basemap.de.")
     return resultat
 
 
@@ -103,8 +104,8 @@ def _garder_les_chemins(gpkg: Path, cible: Path) -> int:
 class Lecteur:
     """Lecture des chemins du Basis-DLM d'une emprise dans les bases des
     Länder, pour fabrication.fabriquer(troncons={"atkis": ...}). La liste
-    des fichiers n'est lue qu'une fois, et chaque Land n'est téléchargé qu'à
-    la première emprise qui en a besoin."""
+    des fichiers n'est lue qu'une fois (en_bloc.reponse_gardee), et chaque
+    Land n'est téléchargé qu'à la première emprise qui en a besoin."""
 
     def __init__(self, dossier):
         self.dossier = dossier
@@ -113,7 +114,7 @@ class Lecteur:
 
     def fichiers(self) -> dict:
         if self._fichiers is None:
-            self._fichiers = fichiers()
+            self._fichiers = en_bloc.reponse_gardee(self.dossier, f"{DOSSIER}/fichiers", lambda: fichiers())
         return self._fichiers
 
     def laender(self, sud: float, ouest: float, nord: float, est: float) -> list:

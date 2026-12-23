@@ -70,7 +70,7 @@ def test_le_lecteur_rend_les_chemins_du_land(tmp_path, monkeypatch):
     lecteur(52.50, 13.35, 52.52, 13.40)
     assert telecharges == [("https://x/BE.gpkg", al.PLAGES)]
     assert lecteur.date(52.5, 13.35, 52.52, 13.4) == "2026-11-09"
-    assert sorted(p.name for p in racine.iterdir()) == ["BE_2026-11-09.chemins.sqlite"]
+    assert sorted(p.name for p in racine.iterdir()) == ["BE_2026-11-09.chemins.sqlite", "fichiers.json"]
 
 
 def test_l_allemagne_se_lit_en_bloc():

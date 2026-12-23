@@ -177,6 +177,35 @@ def test_regions_a_installer_pour_les_tuiles_sans_extrait(tmp_path, monkeypatch)
     assert fabrication.regions_a_installer(tmp_path, ZONE) == []
 
 
+def test_un_extrait_ecarte_se_remplace_dans_la_meme_etape(tmp_path, monkeypatch):
+    # Une tuile que seules les Alpes contiennent, puis une autre grande région :
+    # écartées l'une après l'autre dès l'étape « données ». Les suivantes, sur
+    # d'autres machines, n'ont plus rien à demander à Geofabrik.
+    def carre(identifiant, cote):
+        s, o, n, e = 43.325 - cote, 6.025 - cote, 43.325 + cote, 6.025 + cote
+        return {"id": identifiant, "nom": identifiant, "pbf": f"https://exemple/{identifiant}.osm.pbf",
+                "bornes": (s, o, n, e), "polygones": [[[(o, s), (e, s), (e, n), (o, n), (o, s)]]]}
+    monkeypatch.setattr(geofabrik, "regions_attendues", lambda dossier: [carre("alps", 3), carre("dach", 5)])
+    demandes, prepares = [], []
+
+    def telecharger(url, cible, **options):
+        demandes.append(url)
+        raise geofabrik.ExtraitEcarte("extrait trop gros (2.2 Go)")
+    monkeypatch.setattr(geofabrik, "_telecharger", telecharger)
+
+    class Lecteur:
+        def __call__(self, *zone):
+            return []
+
+        def preparer(self, *zone):
+            prepares.append(zone)
+    for _ in range(2):          # « données », puis « calcul »
+        fabrication.preparer_donnees(tmp_path, "E5_N40", ZONE, ["ign"], {"ign": Lecteur()}, lambda *a: None,
+                                     lambda: True)
+    assert demandes == ["https://exemple/alps.osm.pbf", "https://exemple/dach.osm.pbf"]
+    assert prepares == [ZONE, ZONE], "les archives du fournisseur, une fois par étape"
+
+
 # ------------------------------------------------------------------ lot enrichi
 
 SENTIER = {"type": "way", "id": 10, "nodes": [1, 2], "tags": {"highway": "path"},

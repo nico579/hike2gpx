@@ -77,7 +77,7 @@ def test_le_lecteur_rend_les_chemins_comme_l_api(tmp_path, monkeypatch):
     lecteur(46.20, 8.62, 46.30, 8.75)
     assert telecharges == [(URL, sn.PLAGES)], "une seule fois, en plages"
     assert lecteur.date(46.2, 8.6, 46.3, 8.7) == "2026-02"
-    assert sorted(p.name for p in racine.iterdir()) == ["swisstlm3d_2026-02.chemins.sqlite"], \
+    assert sorted(p.name for p in racine.iterdir()) == ["edition.json", "swisstlm3d_2026-02.chemins.sqlite"], \
         "ni l'archive, ni le Shapefile, ni l'ancienne édition"
 
 
