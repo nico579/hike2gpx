@@ -146,8 +146,11 @@ def test_un_arret_pendant_l_extrait_arrete_le_lot(tmp_path, monkeypatch):
     def installer(dossier, region, continuer=None, **decoupe):
         raise geofabrik.Abandon()
     monkeypatch.setattr(geofabrik, "installer", installer)
+    # Fournisseurs donnés : les déduire lirait l'index, donc le vrai Geofabrik,
+    # et la CI échouait sur une machine qui n'y a pas accès (2026-12-23).
     with pytest.raises(fabrication.Abandon):
-        fabrication.fabriquer(tmp_path / "donnees", Installation(), "E5_N40", tmp_path / "lot", zone=ZONE)
+        fabrication.fabriquer(tmp_path / "donnees", Installation(), "E5_N40", tmp_path / "lot", zone=ZONE,
+                              fournisseurs=[])
 
 
 def test_un_arret_pendant_les_calques_libere_leur_fichier(tmp_path, mode_en_ligne):
