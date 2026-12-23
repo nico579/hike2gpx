@@ -186,7 +186,8 @@ les mises à jour.
 Le **même code** fabrique un lot sur le PC et sur le serveur. Les rôles :
 
 - le **serveur**, s'il existe, fabrique et publie les lots ; le PC et le
-  téléphone les téléchargent ;
+  téléphone les téléchargent. Un lot neuf ne remplace le lot publié que s'il
+  est au moins aussi frais et aussi complet (`depot.recul`) ;
 - le **PC** obtient une case en la téléchargeant au serveur, ou en la
   fabriquant lui-même. Il la garde pour son propre mode hors ligne et la
   partage au téléphone, et à lui seul ;

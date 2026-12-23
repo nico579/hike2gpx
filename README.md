@@ -249,7 +249,9 @@ its own machine, in parallel; the Var cell takes about an hour and a half,
 6 GB of memory and 35 GB of disk. A cell whose editions have not changed (OSM
 extract, national map) is not rebuilt. A passing failure (Geofabrik
 overloaded, a cut) does not lose the cell: each step retries and only redoes
-what is missing.
+what is missing. A new area never replaces a better one: with no OSM date, with
+older data, or without the paths of a country it used to have, it is refused
+and the published area stays.
 
 The areas go to the fixed "bundles" release of the
 [hike2gpx-bundles](https://github.com/nico579/hike2gpx-bundles) repository,
@@ -493,7 +495,7 @@ routing-area server go through the same code. Run without arguments,
 | `hike2gpx installer [CELLS…]` | Installs BRouter 1.7.10 (archive checked against its fingerprint) and the requested BRouter tiles, for instance `E5_N40`. |
 | `hike2gpx analyser SOUTH WEST NORTH EAST` | Counts and judges the crossings of an area, without routing. |
 | `hike2gpx bundles CELLS… --output FOLDER` | Builds the routing area of each cell, like the page. See below. |
-| `hike2gpx catalog FOLDER [--publish-dir PUB]` | Writes the `catalog.json` of the built areas (size, SHA-256, address of each file); with `--publish-dir`, prepares a GitHub release. |
+| `hike2gpx catalog FOLDER [--new NEW] [--publish-dir PUB]` | Writes the `catalog.json` of the built areas (size, SHA-256, address of each file); with `--publish-dir`, prepares a GitHub release; with `--new`, first takes in the areas of `NEW`, except those that would be a step back. |
 | `hike2gpx cells [--provider P] [--bulk-only]` | Lists the 5° cells that the countries of the national maps touch: the ones the server builds. |
 | `hike2gpx freshness CATALOG [--cells C] [--max-age D]` | Checks the age of the areas of a catalog; fails if a cell is missing or an area is older than `D` days (14 by default). |
 | `hike2gpx report JOBS [--catalog C] [--cells C] [--run-url U] [--ref R]` | Writes, in Markdown, the report of a server build. |

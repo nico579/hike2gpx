@@ -48,31 +48,50 @@ permissions:
   actions: read                     # le compte rendu lit l'état des jobs du run (l'appelant doit l'accorder)
 
 jobs:
+  # La liste des cases, et l'index des régions de Geofabrik, gardé pour tout le
+  # run. Cette tâche et « osm », qui interrogent Geofabrik, tournent sous
+  # Windows pour l'adresse de la machine : depuis le 2026-10-28, GitHub répartit
+  # ses machines Linux entre Azure et Amazon (« multi-cloud compute »), et
+  # download.geofabrik.de refuse presque toutes les adresses d'Amazon ; les
+  # machines Windows restent chez Azure. Sonde du 2026-12-23 : 3 machines
+  # d'Amazon sur 4 refusées, 15 machines d'Azure sur 15 servies.
   liste:
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     outputs:
       cases: ${{ steps.cases.outputs.cases }}
     env:
       HIKE2GPX_HOME: ${{ github.workspace }}/../donnees
+      PYTHONUTF8: 1                 # sinon Python écrit dans la page de code de Windows
     steps:
       - name: Checkout hike2gpx
-        if: inputs.cases == ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nico579/hike2gpx
           ref: ${{ inputs.ref }}
 
       - name: Setup Python 3.12
-        if: inputs.cases == ''
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
 
       - name: Installer hike2gpx
-        if: inputs.cases == ''
         run: |
           python -m pip install --quiet --require-hashes -r requirements.txt
           python -m pip install --quiet --no-deps -e .
+
+      - name: Lire l'index de Geofabrik
+        run: bash .github/reessayer.sh 3 python -m hike2gpx cells --bulk-only
+
+      - name: Garder l'index de Geofabrik
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: index-geofabrik
+          # Le même dossier que HIKE2GPX_HOME, sans « .. », refusé par les actions d'artefact.
+          path: ${{ runner.workspace }}/donnees
+          retention-days: 1
 
       - id: cases
         env:
@@ -80,9 +99,10 @@ jobs:
         run: |
           # Sans liste donnée, les cases se déduisent des contours des pays : un
           # fournisseur qui gagne une lecture en bloc entre de lui-même au serveur.
-          if [ -z "$CASES" ]; then CASES=$(python -m hike2gpx cells --bulk-only); fi
+          # Sous Windows, une ligne finit par un retour chariot, que tr enlève.
+          if [ -z "$CASES" ]; then CASES=$(python -m hike2gpx cells --bulk-only | tr -d '\r'); fi
           echo "cases : $CASES"
-          echo "cases=$(jq -cn --arg c "$CASES" '$c | split(" ") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+          echo "cases=$(jq -cn --arg c "$CASES" '$c | split(" ") | map(select(length > 0))' | tr -d '\r')" >> "$GITHUB_OUTPUT"
 
   bdtopo:
     # Les tronçons BD TOPO de toutes les régions françaises des cases, préparés
@@ -192,6 +212,13 @@ jobs:
           python -m pip install --quiet --require-hashes -r requirements.txt
           python -m pip install --quiet --no-deps -e .
 
+      - name: Reprendre l'index de Geofabrik
+        # Il dit quelles cases touchent la Tchéquie.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: index-geofabrik
+          path: ${{ runner.workspace }}/donnees
+
       - id: edition
         run: |
           # L'édition courante (« ZABAGED-3045-gpkg-20261004 ») si une case touche
@@ -224,23 +251,82 @@ jobs:
           path: ${{ runner.workspace }}/donnees/zabaged-national
           key: ${{ steps.edition.outputs.cle }}
 
-  # Première moitié d'une case : ses téléchargements (extraits Geofabrik,
-  # archives BD TOPO), près de deux heures pour E0_N45, passés à la tâche
-  # « case » par un artefact. Chaque moitié a ses 6 heures, et une coupure du
-  # calcul se relance seule (« Re-run failed jobs ») sans tout retélécharger.
+  # Les extraits Geofabrik d'une case, téléchargés et installés sous Windows
+  # (voir « liste ») : dix à quarante minutes, passées à « données » par un
+  # artefact.
+  osm:
+    needs: liste
+    name: osm ${{ matrix.case }}
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      # Six cases à la fois au plus : toutes ensemble, elles tiraient des dizaines
+      # d'extraits en même temps chez Geofabrik, qui répondait 502/503 (2026-11-11).
+      max-parallel: 6
+      matrix:
+        case: ${{ fromJSON(needs.liste.outputs.cases) }}
+    env:
+      CASE: ${{ matrix.case }}
+      HIKE2GPX_HOME: ${{ github.workspace }}/../donnees
+      PYTHONUTF8: 1
+    steps:
+      - name: Checkout hike2gpx
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nico579/hike2gpx
+          ref: ${{ inputs.ref }}
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Installer hike2gpx
+        run: |
+          python -m pip install --quiet --require-hashes -r requirements.txt
+          python -m pip install --quiet --no-deps -e .
+
+      - name: Reprendre l'index de Geofabrik
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: index-geofabrik
+          path: ${{ runner.workspace }}/donnees
+
+      - name: Installer les extraits OSM
+        # Trois passages : une panne passagère ne perd plus la case (.github/reessayer.sh).
+        run: bash .github/reessayer.sh 3 python -m hike2gpx bundles "$CASE" --osm-only --stage data --output "$RUNNER_TEMP/lots"
+
+      - name: Taille des extraits
+        run: du -sh "$HIKE2GPX_HOME"/* || true; df -h "$HIKE2GPX_HOME" || true
+
+      - name: Garder les extraits
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: osm-${{ matrix.case }}
+          path: ${{ runner.workspace }}/donnees
+          include-hidden-files: true
+          compression-level: 1        # des bases SQLite déjà denses : vite plutôt que petit
+          retention-days: 1
+
+  # Première moitié d'une case : aux extraits OSM se joignent les archives des
+  # pays (BD TOPO, ZABAGED, BDOT10k, swissTLM3D, ATKIS), et le tout passe à la
+  # tâche « case » par un artefact. Chaque moitié a ses 6 heures, et une coupure
+  # du calcul se relance seule (« Re-run failed jobs ») sans tout retélécharger.
   donnees:
-    needs: [liste, bdtopo, zabaged]
-    # Sans la préparation BD TOPO ou ZABAGED (échouée), chaque case lit ses
-    # données elle-même.
+    needs: [liste, osm, bdtopo, zabaged]
+    # Sans les extraits ou la préparation BD TOPO ou ZABAGED (échoués), chaque
+    # case lit ses données elle-même.
     if: ${{ !cancelled() && needs.liste.result == 'success' }}
     name: données ${{ matrix.case }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      # Six cases à la fois au plus : toutes ensemble, elles tiraient des dizaines
-      # d'extraits en même temps chez Geofabrik, qui répondait 502/503 (2026-11-11).
-      max-parallel: 6
+      max-parallel: 6               # par égard pour les services des pays
       matrix:
         case: ${{ fromJSON(needs.liste.outputs.cases) }}
     env:
@@ -264,6 +350,21 @@ jobs:
         run: |
           python -m pip install --quiet --require-hashes -r requirements.txt
           python -m pip install --quiet --no-deps -e .
+
+      - name: Reprendre les extraits OSM
+        id: osm
+        continue-on-error: true       # absents : la case les télécharge ici, sur une autre machine
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: osm-${{ matrix.case }}
+          path: ${{ runner.workspace }}/donnees
+
+      - name: Reprendre l'index de Geofabrik
+        if: steps.osm.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: index-geofabrik
+          path: ${{ runner.workspace }}/donnees
 
       - name: Reprendre le lot publié
         run: |
@@ -361,11 +462,20 @@ jobs:
           python -m pip install --quiet --no-deps -e .
 
       - name: Reprendre les données de la case
+        id: donnees
         continue-on-error: true       # absentes : la fabrication les télécharge elle-même
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: donnees-${{ matrix.case }}
           # Le même dossier que HIKE2GPX_HOME, sans « .. », refusé par les actions d'artefact.
+          path: ${{ runner.workspace }}/donnees
+
+      - name: Reprendre au moins les extraits OSM
+        if: steps.donnees.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: osm-${{ matrix.case }}
           path: ${{ runner.workspace }}/donnees
 
       - name: Reprendre le lot publié
@@ -414,6 +524,19 @@ jobs:
                  --notes "Lots hors ligne des cases BRouter, refaits chaque semaine. Catalogue : catalog.json." || true
           cp "$BEF" "$RUNNER_TEMP/$ACTIF"
           gh release upload bundles "$RUNNER_TEMP/$ACTIF" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Garder les données pour les calques
+        # Le calcul a téléchargé lui-même ce que « données » n'a pas laissé : les
+        # quatre machines des calques n'ont pas à recommencer.
+        if: steps.donnees.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: donnees-${{ matrix.case }}
+          path: ${{ runner.workspace }}/donnees
+          include-hidden-files: true
+          compression-level: 1
+          overwrite: true
+          retention-days: 1
 
       - name: Garder le calcul pour les calques
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -590,12 +713,9 @@ jobs:
 
       - name: Catalogue et publication
         run: |
-          find "$RUNNER_TEMP/nouveaux" -name manifest.json | while read -r manifeste; do
-            d=$(dirname "$manifeste"); case=$(basename "$d")
-            echo "lot de la semaine : $case"
-            rm -rf "$RUNNER_TEMP/lots/$case" && mv "$d" "$RUNNER_TEMP/lots/$case"
-          done
-          python -m hike2gpx catalog "$RUNNER_TEMP/lots" --publish-dir "$RUNNER_TEMP/publication"
+          # Un lot sans date OSM, plus ancien, ou qui a perdu les chemins d'un pays
+          # est refusé avec un avertissement, et l'ancien reste publié (depot.recul).
+          python -m hike2gpx catalog "$RUNNER_TEMP/lots" --new "$RUNNER_TEMP/nouveaux" --publish-dir "$RUNNER_TEMP/publication"
           gh release view bundles --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create bundles --repo "$GITHUB_REPOSITORY" --title "Lots hors ligne de hike2gpx" \
                  --notes "Lots hors ligne des cases BRouter, refaits chaque semaine. Catalogue : catalog.json."
