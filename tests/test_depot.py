@@ -34,6 +34,66 @@ def test_catalogue_a_plat_pour_une_publication_github(tmp_path):
     assert entree["octets"] == sum(f["octets"] for f in entree["fichiers"])
 
 
+def _lot(dossier, osm, fournisseurs=("ign",), rd5=b"rd5"):
+    dossier.mkdir(parents=True)
+    (dossier / "a.rd5").write_bytes(rd5)
+    lot.ecrire_manifeste(dossier, dossier.name, [dossier / "a.rd5"], {"osm": osm},
+                         type="enrichi" if fournisseurs else "osm", fournisseurs=list(fournisseurs))
+
+
+def test_un_lot_vide_ou_plus_vieux_ne_remplace_pas_le_lot_publie(tmp_path):
+    # Du 2026-11-22 au 2026-12-13, six lots faits sans index des pays, sans date
+    # OSM ni chemins officiels, ont pris la place de lots complets.
+    publie, nouveaux = tmp_path / "lots", tmp_path / "nouveaux"
+    for case in ("E10_N45", "E0_N40", "E5_N45", "E15_N50"):
+        _lot(publie / case, "2026-12-05T21:21:00Z", rd5=b"ancien")
+    _lot(nouveaux / "lot-E10_N45" / "E10_N45", None, fournisseurs=())               # vide
+    _lot(nouveaux / "lot-E0_N40" / "E0_N40", "2026-11-28T21:21:00Z")                # plus vieux
+    _lot(nouveaux / "lot-E5_N45" / "E5_N45", "2026-12-12T21:21:00Z", fournisseurs=())   # sans l'IGN
+    _lot(nouveaux / "lot-E15_N50" / "E15_N50", "2026-12-12T21:21:00Z", rd5=b"neuf")
+    _lot(nouveaux / "lot-W5_N45" / "W5_N45", "2026-12-12T21:21:00Z", rd5=b"neuf")   # jamais publiée
+    bilan = depot.integrer(nouveaux, publie)
+    refuses = {case: raison for case, raison in bilan.items() if raison}
+    assert sorted(bilan) == sorted(d.name for d in publie.iterdir()), "un mot pour chaque lot nouveau"
+    assert sorted(refuses) == ["E0_N40", "E10_N45", "E5_N45"]
+    assert "édition OSM" in refuses["E10_N45"] and "édition OSM" in refuses["E0_N40"] and "ign" in refuses["E5_N45"]
+    assert {d.name: (d / "a.rd5").read_bytes() for d in publie.iterdir()} == {
+        "E10_N45": b"ancien", "E0_N40": b"ancien", "E5_N45": b"ancien", "E15_N50": b"neuf", "W5_N45": b"neuf"}
+
+
+def test_la_commande_catalog_publie_les_lots_de_la_semaine_et_dit_les_refus(tmp_path, capsys, monkeypatch):
+    from hike2gpx.__main__ import main
+    monkeypatch.setenv("HIKE2GPX_HOME", str(tmp_path / "donnees"))
+    _lot(tmp_path / "lots" / "E10_N45", "2026-12-05T21:21:00Z")
+    # Un seul artefact téléchargé se dépose à plat, sans sous-dossier à son nom.
+    _lot(tmp_path / "nouveaux" / "E10_N45", None, fournisseurs=())
+    assert main(["catalog", str(tmp_path / "lots"), "--new", str(tmp_path / "nouveaux"),
+                 "--publish-dir", str(tmp_path / "publication")]) == 0
+    assert "::warning::E10_N45 : lot refusé" in capsys.readouterr().out
+    _lot(tmp_path / "semaine" / "lot-E15_N50" / "E15_N50", "2026-12-12T21:21:00Z")
+    assert main(["catalog", str(tmp_path / "lots"), "--new", str(tmp_path / "semaine")]) == 0
+    assert "E15_N50 : lot de la semaine" in capsys.readouterr().out
+    # Aucune case réussie : aucun artefact, donc pas même de dossier.
+    assert main(["catalog", str(tmp_path / "lots"), "--new", str(tmp_path / "rien")]) == 0
+    catalogue = json.loads((tmp_path / "publication" / "catalog.json").read_text(encoding="utf-8"))
+    assert [l["sources"]["osm"] for l in catalogue["lots"]] == ["2026-12-05T21:21:00Z"]
+
+
+def test_la_page_ne_propose_jamais_un_lot_plus_vieux_ou_vide():
+    # La règle de plusRecent, sur le téléphone. La même édition OSM avec une
+    # autre BD TOPO reste une mise à jour.
+    from hike2gpx.application import Application
+    etat = Application._etat_au_catalogue
+    ici = {"sources": {"osm": "2026-12-05T21:21:00Z", "bdtopo": "2026-09-15"}}
+    assert etat(ici, None) == "absent"
+    assert etat({"sources": dict(ici["sources"])}, ici) == "a_jour"
+    assert etat({"sources": {"osm": None, "rd5": "brouter.de"}}, ici) == "a_jour", "un lot vide au serveur"
+    assert etat({"sources": {"osm": "2026-11-10T21:21:00Z"}}, ici) == "a_jour", "un lot plus vieux au serveur"
+    assert etat({"sources": {"osm": "2026-12-19T21:21:00Z"}}, ici) == "ancien"
+    assert etat({"sources": {"osm": "2026-12-05T21:21:00Z", "bdtopo": "2026-12-15"}}, ici) == "ancien"
+    assert etat(ici, {"sources": {"rd5": "brouter.de"}}) == "ancien", "la zone simple d'ici se complète"
+
+
 def test_catalogue_en_dossiers_pour_un_pc_qui_sert_ses_lots(tmp_path):
     fabriquer_lot(tmp_path / "lots" / "E5_N40")
     catalogue = json.loads(depot.ecrire_catalogue(tmp_path / "lots").read_text(encoding="utf-8"))

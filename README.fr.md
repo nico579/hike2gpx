@@ -268,7 +268,9 @@ sa machine, en parallèle ; la case du Var demande environ une heure et demie,
 6 Go de mémoire et 35 Go de disque. Une case dont les éditions n'ont pas
 changé (extrait OSM, carte nationale) n'est pas refaite. Une panne passagère
 (Geofabrik saturé, coupure) ne perd pas la case : chaque étape se relance et
-ne refait que ce qui manque.
+ne refait que ce qui manque. Une zone neuve ne remplace jamais une meilleure :
+sans date OSM, plus ancienne, ou privée des chemins d'un pays qu'elle avait,
+elle est refusée et la zone publiée reste en place.
 
 Les zones partent sur la publication fixe « bundles » du dépôt
 [hike2gpx-bundles](https://github.com/nico579/hike2gpx-bundles), avec leur
@@ -519,7 +521,7 @@ serveur de zones de routage passent par le même code. Lancé sans argument,
 | `hike2gpx installer [CASES…]` | Installe BRouter 1.7.10 (archive vérifiée par son empreinte) et les tuiles BRouter demandées, par exemple `E5_N40`. |
 | `hike2gpx analyser SUD OUEST NORD EST` | Compte et juge les franchissements d'une zone, sans calculer d'itinéraire. |
 | `hike2gpx bundles CASES… --output DOSSIER` | Fabrique la zone de routage de chaque case, comme la page. Voir ci-dessous. |
-| `hike2gpx catalog DOSSIER [--publish-dir PUB]` | Écrit le `catalog.json` des zones fabriquées (taille, SHA-256, adresse de chaque fichier) ; avec `--publish-dir`, prépare une publication GitHub. |
+| `hike2gpx catalog DOSSIER [--new NOUVEAUX] [--publish-dir PUB]` | Écrit le `catalog.json` des zones fabriquées (taille, SHA-256, adresse de chaque fichier) ; avec `--publish-dir`, prépare une publication GitHub ; avec `--new`, range d'abord les zones de `NOUVEAUX`, sauf celles qui feraient reculer leur case. |
 | `hike2gpx cells [--provider P] [--bulk-only]` | Liste les cases de 5° que touchent les pays des cartes nationales : celles que fabrique le serveur. |
 | `hike2gpx freshness CATALOGUE [--cells C] [--max-age J]` | Vérifie l'âge des zones d'un catalogue ; sort en erreur si une case manque ou si une zone a plus de `J` jours (14 par défaut). |
 | `hike2gpx report JOBS [--catalog C] [--cells C] [--run-url U] [--ref R]` | Écrit en Markdown le compte rendu d'une fabrication du serveur. |

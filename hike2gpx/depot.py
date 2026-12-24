@@ -101,6 +101,54 @@ def catalogue(lots: list, fonds: list | None = None, cartes: list | None = None)
     return contenu
 
 
+def edition_osm(lot: dict) -> float | None:
+    """L'instant de l'édition OSM d'un lot (manifeste ou entrée de catalogue),
+    None sans date lisible : un lot vide, ou la seule zone simple de brouter.de."""
+    try:
+        return calendar.timegm(time.strptime((lot.get("sources") or {}).get("osm"), "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+def plus_recent(a: dict, b: dict) -> bool:
+    """Le lot a est-il d'une édition OSM strictement plus récente que b ? La
+    même règle que plusRecent, sur le téléphone (Sources.kt)."""
+    edition_a, edition_b = edition_osm(a), edition_osm(b)
+    return edition_a is not None and (edition_b is None or edition_a > edition_b)
+
+
+def recul(nouveau: dict, publie: dict) -> str | None:
+    """Pourquoi le lot nouveau ne doit pas remplacer le lot publié de sa case,
+    None s'il le peut. Six lots vides, sans date OSM ni chemins officiels, ont
+    ainsi pris la place de lots complets du 2026-11-22 au 2026-12-13. Pour
+    retirer exprès un fournisseur, supprimer d'abord le lot publié."""
+    if plus_recent(publie, nouveau):
+        return "édition OSM absente ou plus ancienne que celle du lot publié"
+    perdus = [s for s in publie.get("fournisseurs", []) if s not in nouveau.get("fournisseurs", [])]
+    return f"chemins officiels perdus ({', '.join(perdus)})" if perdus else None
+
+
+def integrer(nouveaux: Path, racine: Path) -> dict:
+    """Range chaque lot de nouveaux (un dossier CASE par lot, à n'importe quelle
+    profondeur) à la place de celui de racine/CASE, sauf s'il ferait reculer la
+    case (recul). Rend {case: None}, ou {case: raison} pour un lot refusé,
+    laissé où il est."""
+    bilan = {}
+    for manifeste in sorted(Path(nouveaux).rglob("manifest.json")):
+        dossier = manifeste.parent
+        cible = Path(racine) / dossier.name
+        bilan[dossier.name] = None
+        if (cible / "manifest.json").is_file():
+            bilan[dossier.name] = recul(json.loads(manifeste.read_text(encoding="utf-8")),
+                                        json.loads((cible / "manifest.json").read_text(encoding="utf-8")))
+            if bilan[dossier.name]:
+                continue
+        shutil.rmtree(cible, ignore_errors=True)
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(dossier, cible)
+    return bilan
+
+
 def fraicheur(contenu: dict, attendues, maintenant: float, jours_max: int) -> tuple[list, list]:
     """L'âge des lots d'un catalogue, d'après l'édition OSM de chacun, et les
     cases attendues qui n'y sont pas. Rend les lignes (case, édition, âge en
@@ -116,10 +164,8 @@ def fraicheur(contenu: dict, attendues, maintenant: float, jours_max: int) -> tu
             lignes.append((case, None, None))
             problemes.append(f"{case} : absent du catalogue")
             continue
-        try:
-            age = (maintenant - calendar.timegm(time.strptime(edition, "%Y-%m-%dT%H:%M:%SZ"))) / 86400
-        except (TypeError, ValueError):
-            age = None
+        instant = edition_osm(lot)
+        age = None if instant is None else (maintenant - instant) / 86400
         lignes.append((case, edition if age is not None else str(edition or "?"), age))
         if age is None:
             problemes.append(f"{case} : édition OSM illisible ({edition!r})")

@@ -11,9 +11,9 @@ import sqlite3
 
 import pytest
 
-from hike2gpx import fabrication, lot
+from hike2gpx import fabrication, geofabrik, lot
 
-from test_fabrication import CHEMIN_IGN, ZONE, Compilation
+from test_fabrication import CHEMIN_IGN, REGIONS, ZONE, Compilation, Installation
 
 
 @pytest.fixture
@@ -80,6 +80,74 @@ def test_la_fin_refuse_des_calques_incomplets(tmp_path, osm_installe, compilatio
 def test_les_calques_sans_calcul_disent_ce_qui_manque(tmp_path, osm_installe, compilation):
     with pytest.raises(fabrication.ErreurEtape, match="calcul"):
         fabriquer(tmp_path, tmp_path / "vide", "calques", (1, 2))
+
+
+@pytest.fixture
+def lancer(tmp_path, osm_installe, monkeypatch):
+    """bundles --stage ETAPE pour E5_N40, comme une tâche du serveur."""
+    monkeypatch.setattr(geofabrik, "age_s", lambda e: 0)
+    monkeypatch.setattr(geofabrik, "regions_attendues", lambda dossier: REGIONS)
+    lignes = []
+
+    def lancer(etape, part=None, installation=None, edition=lambda *zone: "2026-09-15", **options):
+        return fabrication.fabriquer_lots(
+            tmp_path / "donnees", installation or Compilation(), ["E5_N40"], tmp_path / "lots", zone=ZONE,
+            fournisseurs=["ign"], troncons={"ign": lambda *b: [CHEMIN_IGN]}, editions={"ign": edition},
+            ecrire=lignes.append, etape=etape, part=part, **options)["E5_N40"]
+    lancer.lignes = lignes
+    return lancer
+
+
+def sans_reseau(*a, **o):
+    raise geofabrik.ErreurExtrait("L'index des régions de Geofabrik n'a pas pu être lu.")
+
+
+def test_la_suite_reprend_ce_que_le_calcul_a_decide(tmp_path, compilation, lancer, monkeypatch):
+    # Le 2026-12-20, une machine qui ne joignait pas Geofabrik a conclu « rien à
+    # faire » à la fin d'E15_N50 : tâche verte, et l'ancien lot republié. Une
+    # autre a échoué pour avoir redemandé aux calques l'édition d'ATKIS.
+    assert lancer("calcul") == "calcul fait"
+    demander = lambda *zone: pytest.fail("édition redemandée")  # noqa: E731
+    monkeypatch.setattr(fabrication, "renouveler_extraits", demander)
+    for i in (1, 2):
+        assert lancer("calques", (i, 2), edition=demander) == "calques fait"
+    monkeypatch.setattr(geofabrik, "regions_attendues", sans_reseau)
+    assert lancer("fin", (2, 2), edition=demander) == "fabriqué"
+    manifeste = json.loads((tmp_path / "lots" / "E5_N40" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifeste["fournisseurs"] == ["ign"] and manifeste["sources"]["bdtopo"] == "2026-09-15"
+    assert manifeste["sources"]["osm"] == "2026-10-25T21:21:21Z"
+    assert sorted(p.name for p in (tmp_path / "lots").iterdir()) == ["E5_N40"], "aucun reste des étapes"
+
+
+@pytest.mark.parametrize("etape", ["tout", "donnees", "calcul"])
+def test_sans_index_aucune_etape_ne_conclut(tmp_path, compilation, lancer, monkeypatch, etape):
+    monkeypatch.setattr(geofabrik, "regions_attendues", sans_reseau)
+    assert lancer(etape).startswith("erreur : L'index des régions")
+    assert not list((tmp_path / "lots").rglob("manifest.json")), "surtout pas un lot vide"
+
+
+@pytest.mark.parametrize("etape", ["calques", "fin"])
+def test_sans_calcul_la_suite_est_en_erreur(lancer, etape):
+    assert "n'a pas laissé" in lancer(etape, (1, 2)), "ni « rien à faire », ni tâche verte"
+
+
+def test_un_lot_deja_complet_ne_laisse_rien_a_faire_a_la_suite(tmp_path, compilation, lancer, monkeypatch):
+    # Un lot à jour : le calcul le dit, les calques et la fin le lisent. La fin,
+    # sans extrait sur sa machine, le croyait à refaire et échouait.
+    assert lancer("tout") == "fabriqué" and lancer("calcul") == "à jour"
+    monkeypatch.setattr(geofabrik, "extraits_de_tuile", lambda dossier, i, j: [])
+    assert lancer("calques", (1, 2)) == "rien à faire" and lancer("fin", (2, 2)) == "rien à faire"
+    assert "lot à jour" in lancer.lignes[-1]
+    assert sorted(p.name for p in (tmp_path / "lots").iterdir()) == ["E5_N40"]
+
+
+def test_un_lot_osm_se_fait_en_entier_au_calcul(tmp_path, lancer, monkeypatch):
+    monkeypatch.setattr(geofabrik, "regions_attendues", lambda dossier: REGIONS[1:])       # hors de France
+    monkeypatch.setattr(fabrication, "regions_a_installer", lambda dossier, zone: [])
+    assert lancer("calcul", installation=Installation()) == "fabriqué"
+    monkeypatch.setattr(geofabrik, "regions_attendues", sans_reseau)
+    assert lancer("calques", (1, 2)) == "rien à faire" and lancer("fin", (2, 2)) == "rien à faire"
+    assert "lot OSM" in lancer.lignes[-1] and (tmp_path / "lots" / "E5_N40" / "manifest.json").is_file()
 
 
 def test_assembler_reprend_tuiles_et_champs(tmp_path):

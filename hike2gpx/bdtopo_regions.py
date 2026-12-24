@@ -157,14 +157,17 @@ class Lecteur:
 
     def edition(self, region: str) -> dict:
         if region not in self._editions:
-            self._editions[region] = derniere_edition(region)
+            self._editions[region] = en_bloc.reponse_gardee(self.dossier, f"bdtopo-regions/edition_{region}",
+                                                            lambda: derniere_edition(region))
         return self._editions[region]
 
     def regions(self, sud: float, ouest: float, nord: float, est: float) -> list:
         # Le centre de l'emprise : ses bords débordent un peu sur la case voisine.
         case = ((sud + nord) / 2 // 5 * 5, (ouest + est) / 2 // 5 * 5)
         if case not in self._regions:
-            self._regions[case] = regions_de_zone(case[0], case[1], case[0] + 5, case[1] + 5)
+            self._regions[case] = en_bloc.reponse_gardee(
+                self.dossier, f"bdtopo-regions/regions_{case[0]:g}_{case[1]:g}",
+                lambda: regions_de_zone(case[0], case[1], case[0] + 5, case[1] + 5))
         return self._regions[case]
 
     def date(self, sud: float, ouest: float, nord: float, est: float) -> str | None:

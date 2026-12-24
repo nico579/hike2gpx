@@ -98,7 +98,7 @@ def test_le_lecteur_rend_sentiers_et_chemins_de_l_emprise(tmp_path, archive, mon
     assert telecharges == [URL], "une seule fois pour la case"
     assert lecteur.date(49.11, 13.46, 49.13, 13.48) == "2026-10-04"
     restes = sorted(p.name for p in racine.iterdir())
-    assert restes == [f"{NOM}.chemins.sqlite"], "ni l'archive, ni le GeoPackage complet, ni l'ancienne édition"
+    assert restes == [f"{NOM}.chemins.sqlite", "edition.json"], "ni l'archive, ni le GeoPackage complet, ni l'ancienne édition"
     with sqlite3.connect(racine / restes[0]) as base:
         tables = {n for (n,) in base.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "BudovaP" not in tables and set(zn.COUCHES) <= tables

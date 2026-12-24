@@ -5,7 +5,7 @@
 GitHub, sans dépendre des journaux des runs, effacés au bout de 90 jours.
 
 Il part de la liste des jobs du run (API GitHub, actions/runs/N/jobs) et du
-catalogue publié : pour chaque case, l'état de ses quatre étapes, l'étape
+catalogue publié : pour chaque case, l'état de ses cinq étapes, l'étape
 fautive d'un échec, ce qui a été publié, et l'âge des lots (depot.fraicheur).
 """
 from __future__ import annotations
@@ -17,8 +17,15 @@ from . import depot
 
 # Les jobs du workflow, vus du dépôt appelant : « bundles / données E0_N45 »,
 # « bundles / calques E0_N45 2/4 », « bundles / fin E0_N45 ».
-_JOB = re.compile(r"(?:.* / )?(données|case|calques|fin) ([EW]\d{1,3}_[NS]\d{1,2})(?: (\d+)/(\d+))?$")
-ETAPES = (("données", "Données"), ("case", "Calcul"), ("calques", "Calques"), ("fin", "Assemblage"))
+_JOB = re.compile(r"(?:.* / )?(osm|données|case|calques|fin) ([EW]\d{1,3}_[NS]\d{1,2})(?: (\d+)/(\d+))?$")
+ETAPES = (("osm", "Extraits"), ("données", "Données"), ("case", "Calcul"), ("calques", "Calques"),
+          ("fin", "Assemblage"))
+# L'étape de la tâche « publier » qui met les lots en ligne (bundles.yml) ; le
+# contrôle de fraîcheur, après elle, peut faire échouer la tâche entière.
+PUBLICATION = "Catalogue et publication"
+# Geofabrik refait ses extraits chaque nuit : un lot de ce run a une édition
+# OSM d'un jour ou deux, celui de la semaine d'avant plus de six.
+JOURS_CE_RUN = 5
 _VERDICTS = {"success": "ok", "failure": "échec", "cancelled": "annulé", "skipped": "sauté",
              "timed_out": "trop long"}
 
@@ -56,6 +63,19 @@ def _etape_fautive(job: dict) -> str:
     return ""
 
 
+def _publication_faite(jobs: list) -> bool:
+    return any(etape.get("name") == PUBLICATION and etape.get("conclusion") == "success"
+               for job in jobs if job.get("name", "").endswith("publier") for etape in job.get("steps") or [])
+
+
+def _de_ce_run(lot: dict | None, debut: float) -> bool:
+    """Le lot du catalogue vient-il de ce run ? Son édition OSM le dit, pas la
+    couleur des tâches : elles étaient vertes quand l'ancien lot était
+    republié, ou quand le neuf était refusé (depot.recul)."""
+    edition = depot.edition_osm(lot or {})
+    return edition is not None and debut - edition < JOURS_CE_RUN * 86400
+
+
 def etats(jobs: list) -> dict:
     """Les jobs du run rangés par case puis par étape : {case: {étape: [jobs]}}."""
     par_case: dict = {}
@@ -76,8 +96,7 @@ def compte_rendu(jobs: list, contenu: dict, cases: list, *, run: str, ref: str, 
     debut = min(debuts) if debuts else maintenant
     fin = max(fins) if fins else maintenant
     par_case = etats(jobs)
-    publier = [j for j in jobs if j.get("name", "").endswith("publier")]
-    publie = bool(publier) and publier[0].get("conclusion") == "success"
+    publie = _publication_faite(jobs)
     catalogue = {l["case"]: l for l in contenu.get("lots", [])}
 
     def heure(t: float) -> str:
@@ -96,15 +115,17 @@ def compte_rendu(jobs: list, contenu: dict, cases: list, *, run: str, ref: str, 
     for case in sorted(set(cases) | set(par_case)):
         etapes = par_case.get(case, {})
         cellules = [_verdict(etapes.get(cle, [])) for cle, _ in ETAPES]
-        # Après la première étape en échec, les suivantes échouent en cascade
-        # (« Reprendre le calcul » ne trouve rien) : elles ne sont pas faites,
-        # et seule la cause compte.
-        cause = next((i for i, v in enumerate(cellules) if v in ("échec", "trop long")), None)
+        # Un téléchargement manqué se rattrape à l'étape suivante, qui le refait
+        # elle-même : la cause est le premier échec qu'aucune réussite ne suit.
+        # Après lui, les étapes échouent en cascade (« Reprendre le calcul » ne
+        # trouve rien) : elles ne sont pas faites, et seule la cause compte.
+        reussie = max((i for i, v in enumerate(cellules) if v == "ok"), default=-1)
+        cause = next((i for i, v in enumerate(cellules) if i > reussie and v in ("échec", "trop long")), None)
         if cause is not None:
             cellules = cellules[:cause + 1] + ["non faite" if v else "" for v in cellules[cause + 1:]]
         assemble = cellules[-1] == "ok"
         lot = catalogue.get(case)
-        if assemble and publie:
+        if assemble and publie and _de_ce_run(lot, debut):
             etat_publie = "oui, ce run"
         elif lot is not None:
             etat_publie = "ancien lot"

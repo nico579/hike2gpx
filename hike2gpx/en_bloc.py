@@ -23,6 +23,8 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
+from nico579_commons import atomique
+
 from . import __version__
 
 journal = logging.getLogger(__name__)
@@ -61,6 +63,35 @@ def lire(url: str, analyser, *, entetes=None, ouvrir=None, pause=None, essais: i
             journal.info("%s : essai %d en échec (%s), nouvel essai", nom or url, essai + 1, derniere)
             pause(pause_s * (essai + 1))
     raise derniere
+
+
+REPONSE_TTL_S = 6 * 86400           # relue au plus tard chaque semaine, le rythme du serveur des lots
+
+
+def reponse_gardee(dossier, nom: str, demander):
+    """demander(), la réponse d'un service (dernière édition, régions d'une
+    case, liste de fichiers), gardée REPONSE_TTL_S dans dossier/nom.json.
+    L'étape « données » d'un lot l'emporte dans son artefact ; le calcul et
+    les calques, sur d'autres machines, la relisent sans réseau, et lisent
+    tous la même édition même s'il en paraît une entre-temps (le Basis-DLM est
+    refait chaque jour). Le 2026-12-20, trois parts de calques ont échoué pour
+    avoir redemandé à basemap.de une liste que « données » avait déjà lue.
+    Sans dossier (None), la réponse n'est pas gardée."""
+    if dossier is None:
+        return demander()
+    chemin = Path(dossier) / f"{nom}.json"
+    lu = atomique.lire_json(chemin, None)
+    if isinstance(lu, dict) and "reponse" in lu and time.time() - lu.get("lu", 0) < REPONSE_TTL_S:
+        return lu["reponse"]
+    reponse = demander()
+    atomique.ecrire_json(chemin, {"lu": time.time(), "reponse": reponse})
+    return reponse
+
+
+def oublier_reponse(dossier, nom: str) -> None:
+    """Une réponse gardée qui ne vaut plus : reponse_gardee la redemandera."""
+    if dossier is not None:
+        (Path(dossier) / f"{nom}.json").unlink(missing_ok=True)
 
 
 _verrous_global = threading.Lock()
@@ -372,20 +403,21 @@ def garder_couches(gpkg: Path, cible: Path, couches, *, geometrie: str, cle: str
 class LecteurEdition:
     """Le lecteur d'une source nationale publiée d'une seule édition
     (swissTLM3D, ZABAGED), pour fabrication.fabriquer(troncons=…) : l'édition
-    n'est cherchée qu'une fois, et l'archive n'est téléchargée qu'à la
-    première emprise qui en a besoin. derniere_edition() et
-    geopackage(dossier, edition) sont les fonctions du fournisseur ; la
-    sous-classe lit les chemins d'une emprise (__call__)."""
+    n'est cherchée qu'une fois (reponse_gardee), et l'archive n'est
+    téléchargée qu'à la première emprise qui en a besoin. sous_dossier est
+    celui du fournisseur ; derniere_edition() et geopackage(dossier, edition)
+    sont ses fonctions ; la sous-classe lit les chemins d'une emprise
+    (__call__)."""
 
-    def __init__(self, dossier, derniere_edition, geopackage):
-        self.dossier = dossier
+    def __init__(self, dossier, sous_dossier: str, derniere_edition, geopackage):
+        self.dossier, self._sous_dossier = dossier, sous_dossier
         self._derniere_edition, self._geopackage = derniere_edition, geopackage
         self._edition = None
         self._base = None
 
     def edition(self) -> dict:
         if self._edition is None:
-            self._edition = self._derniere_edition()
+            self._edition = reponse_gardee(self.dossier, f"{self._sous_dossier}/edition", self._derniere_edition)
         return self._edition
 
     def date(self, sud: float, ouest: float, nord: float, est: float) -> str:  # noqa: ARG002 (interface des lecteurs)
