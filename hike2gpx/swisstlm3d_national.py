@@ -157,7 +157,7 @@ class Lecteur(en_bloc.LecteurEdition):
 
     def __init__(self, dossier):
         # Les lambdas relisent les fonctions du module à chaque appel : les essais les remplacent.
-        super().__init__(dossier, lambda: derniere_edition(), lambda d, e: geopackage(d, e))
+        super().__init__(dossier, DOSSIER, lambda: derniere_edition(), lambda d, e: geopackage(d, e))
 
     def __call__(self, sud: float, ouest: float, nord: float, est: float) -> list:
         self.preparer(sud, ouest, nord, est)

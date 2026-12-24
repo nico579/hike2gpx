@@ -86,8 +86,10 @@ def _tuiles(zone: tuple) -> list:
 def regions_a_installer(dossier, zone: tuple) -> list:
     """Extraits Geofabrik qui couvrent les tuiles de la zone et manquent encore,
     parmi les seules régions sans sous-régions : une tuile en mer ne réclame
-    plus la France, l'Italie ni l'Europe."""
-    regions = geofabrik.feuilles(geofabrik.regions_attendues(dossier))
+    plus la France, l'Italie ni l'Europe. Un extrait déjà écarté pour sa
+    taille ne se redemande pas."""
+    ecartes = geofabrik.ecartes(dossier)
+    regions = [r for r in geofabrik.feuilles(geofabrik.regions_attendues(dossier)) if r["id"] not in ecartes]
     besoins = {}
     for i, j in _tuiles(zone):
         if geofabrik.extraits_de_tuile(dossier, i, j):
@@ -221,8 +223,9 @@ def fabriquer(dossier, installation: brouter.Installation, case: str, sortie: Pa
     sortie passé de l'une à l'autre : « calcul » (fusion, RD5, relief, puis
     ETAT_CALCUL), « calques » avec part (i, K) (un bloc sur K), « fin » avec
     part (_, K) (réunit les K parts, écrit le manifeste). Les deux premières
-    rendent None. « tout », le défaut, fait tout d'un coup, comme
-    l'application."""
+    rendent None ; les deux dernières prennent fournisseurs et editions dans
+    ETAT_CALCUL, sans rien redemander au réseau. « tout », le défaut, fait
+    tout d'un coup, comme l'application."""
     # « donnees » se traite avant (fabriquer_lots) ; une étape inconnue
     # reconstruirait sinon tous les calques sans rien dire (audit BRouter B09).
     if etape not in ("tout", "calcul", "calques", "fin"):
@@ -234,7 +237,10 @@ def fabriquer(dossier, installation: brouter.Installation, case: str, sortie: Pa
                                        min(zone[2], boite[2]), min(zone[3], boite[3]))
     sortie = Path(sortie)
     sortie.mkdir(parents=True, exist_ok=True)
-    if fournisseurs is None:
+    if etape in ("calques", "fin"):
+        etat = lire_etat(sortie, case)
+        fournisseurs, editions = etat["fournisseurs"], etat["editions"]
+    elif fournisseurs is None:
         fournisseurs = fournisseurs_de_zone(dossier, zone)
     editions = editions or {}
 
@@ -243,11 +249,8 @@ def fabriquer(dossier, installation: brouter.Installation, case: str, sortie: Pa
         installation.telecharger_segment(case, vers=sortie)
         suivi("rd5", 1, 1)
 
-    if etape == "fin" and fournisseurs:
-        # Rien à lire ni à télécharger : les K parts et l'état du calcul suffisent.
-        lire = _lecteur(dossier, fournisseurs, troncons or {})
-    else:
-        lire = preparer_donnees(dossier, case, zone, fournisseurs, troncons, suivi, continuer)
+    # À la fin, rien à lire ni à télécharger : les K parts et l'état du calcul suffisent.
+    lire = None if etape == "fin" else preparer_donnees(dossier, case, zone, fournisseurs, troncons, suivi, continuer)
 
     if not fournisseurs:
         # Un lot OSM n'a rien à répartir : l'étape « calcul » le fait en entier,
@@ -260,7 +263,6 @@ def fabriquer(dossier, installation: brouter.Installation, case: str, sortie: Pa
         noms =", ".join(providers.source(s).nom for s in fournisseurs)
         attribution = (f"© contributeurs OpenStreetMap (ODbL) ; chemins {noms} ; "
                        f"{relief.ATTRIBUTION} ; itinéraires BRouter")
-        etat = sortie / ETAT_CALCUL
         if etape in ("tout", "calcul"):
             franchissements, dates = _enrichir(dossier, installation, case, boite, zone, sortie, fournisseurs[0],
                                                lire, suivi, continuer)
@@ -268,17 +270,15 @@ def fabriquer(dossier, installation: brouter.Installation, case: str, sortie: Pa
                 # Ce que les étapes suivantes, sur d'autres machines, doivent savoir.
                 with gzip.open(sortie / "franchissements.json.gz", "wt", encoding="utf-8") as f:
                     json.dump(franchissements, f, ensure_ascii=False)
-                atomique.ecrire_json(etat, {"dates": sorted(d for d in dates if d),
-                                            "apportes": sorted(lire.apportes)})
+                atomique.ecrire_json(sortie / ETAT_CALCUL, {
+                    "fournisseurs": list(fournisseurs), "editions": editions,
+                    "dates": sorted(d for d in dates if d), "apportes": sorted(lire.apportes)})
                 return None
+            apportes = lire.apportes
         else:
-            lu = atomique.lire_json(etat, None)
-            if not isinstance(lu, dict):
-                raise ErreurEtape(f"{case} : l'étape « calcul » n'a pas laissé {ETAT_CALCUL}.")
             with gzip.open(sortie / "franchissements.json.gz", "rt", encoding="utf-8") as f:
                 franchissements = json.load(f)
-            dates = set(lu["dates"])
-            lire.apportes.update(lu["apportes"])
+            dates, apportes = set(etat["dates"]), set(etat["apportes"])
         if etape == "calques":
             _calques(dossier, case, boite, zone, sortie, attribution, suivi, continuer,
                      franchissements=franchissements, troncons=lire, part=part)
@@ -290,20 +290,20 @@ def fabriquer(dossier, installation: brouter.Installation, case: str, sortie: Pa
             if manquantes:
                 raise ErreurEtape(f"{case} : calques incomplets, il manque {', '.join(manquantes)}.")
             for n in i_k:
-                lire.apportes.update((atomique.lire_json(sortie / (n + ".json"), {}) or {}).get("apportes", ()))
+                apportes.update((atomique.lire_json(sortie / (n + ".json"), {}) or {}).get("apportes", ()))
             suivi("assemblage des calques", 0, 1)
             lot.assembler_calques([sortie / n for n in i_k], sortie / "calques.mbtiles", case, boite, attribution)
             for n in i_k:
                 (sortie / n).unlink()
                 (sortie / (n + ".json")).unlink(missing_ok=True)
-            etat.unlink(missing_ok=True)
+            (sortie / ETAT_CALCUL).unlink(missing_ok=True)
             suivi("assemblage des calques", 1, 1)
         else:
             _calques(dossier, case, boite, zone, sortie, attribution, suivi, continuer,
                      franchissements=franchissements, troncons=lire)
         # Le manifeste ne déclare que les fournisseurs qui ont réellement apporté
         # des tronçons ; les demandés restent notés, pour savoir si le lot est à jour.
-        apportes = [s for s in fournisseurs if s in lire.apportes]
+        apportes = [s for s in fournisseurs if s in apportes]
         if apportes != list(fournisseurs):
             noms = ", ".join(providers.source(s).nom for s in apportes) or "aucun"
             attribution = (f"© contributeurs OpenStreetMap (ODbL) ; chemins {noms} ; "
@@ -430,10 +430,17 @@ def preparer_donnees(dossier, case, zone, fournisseurs, troncons, suivi, continu
     calcul ne fait plus perdre les téléchargements, et chaque moitié a ses
     6 heures à elle."""
     lire = _lecteur(dossier, fournisseurs, troncons or {}) if fournisseurs else None
-    _installer_extraits(dossier, case, regions_a_installer(dossier, zone), suivi, continuer,
-                        preparation=(lambda: lire.preparer(*zone)) if hasattr(lire, "preparer") else None,
-                        emprise=emprise_de_decoupe(zone))
-    return lire
+    preparation = (lambda: lire.preparer(*zone)) if hasattr(lire, "preparer") else None
+    while True:
+        ecartes = geofabrik.ecartes(dossier)
+        _installer_extraits(dossier, case, regions_a_installer(dossier, zone), suivi, continuer,
+                            preparation=preparation, emprise=emprise_de_decoupe(zone))
+        if geofabrik.ecartes(dossier) == ecartes:
+            return lire
+        # Un extrait trop gros vient d'être écarté (les Alpes) : ses tuiles se
+        # rabattent sur d'autres, parfois aussi gros (l'Allemagne, l'Autriche et
+        # la Suisse réunies). Les demander maintenant, et non à l'étape suivante.
+        preparation = None
 
 
 # La marge de la découpe autour de la zone : les voies qui débordent un peu de
@@ -885,6 +892,22 @@ def lot_a_jour(chemin: Path, *, osm: str | None, fournisseurs: list = (), editio
                     if s in apportes))
 
 
+def lire_etat(sortie: Path, case: str) -> dict:
+    """Ce que l'étape « calcul » a laissé à « calques » et à « fin » : les
+    fournisseurs, leurs éditions et les dates OSM, ou {"fait": pourquoi} quand
+    il ne reste rien à faire. Absent, une erreur : le calcul n'a pas abouti."""
+    etat = atomique.lire_json(Path(sortie) / ETAT_CALCUL, None)
+    if not isinstance(etat, dict):
+        raise ErreurEtape(f"{case} : l'étape « calcul » n'a pas laissé {ETAT_CALCUL}.")
+    return etat
+
+
+def _rien_de_plus(sortie: Path, pourquoi: str) -> None:
+    """Dit aux étapes « calques » et « fin » que le lot est déjà complet (lire_etat)."""
+    nettoyer(sortie)
+    atomique.ecrire_json(sortie / ETAT_CALCUL, {"fait": pourquoi})
+
+
 def _mettre_en_place(travail: Path, cible: Path) -> None:
     """Remplace le lot cible par celui de travail : un lecteur (le téléphone qui
     télécharge) ne voit jamais un lot à moitié écrit."""
@@ -925,21 +948,40 @@ def fabriquer_lots(dossier, installation: brouter.Installation, cases: list, rac
             ecrire(f"{case} : hors zone")
             continue
         travail = racine / f".{case}.part"
+        # Une fabrication répartie garde son dossier d'une machine à l'autre
+        # (racine/.CASE.etapes, passé par artefact) ; « tout » travaille à part.
+        dossier_lot = racine / f".{case}.etapes" if etape != "tout" else travail
         try:
-            renouveles = renouveler_extraits(dossier, utile)
-            if renouveles:
-                ecrire(f"{case} : extraits renouvelés {', '.join(renouveles)}")
-            de_la_case = fournisseurs_de_zone(dossier, utile) if fournisseurs is None \
-                else [s for s in fournisseurs if s in fournisseurs_de_zone(dossier, utile)]
-            # Une édition peut dépendre de la case (les régions de la BD TOPO
-            # qu'elle touche) : donnée alors comme édition(sud, ouest, nord, est).
-            editions_case = {s: e(*utile) if callable(e) else e for s, e in (editions or {}).items()
-                             if s in de_la_case}
-            if not forcer and lot_a_jour(racine / case, osm=date_osm(dossier, utile), fournisseurs=de_la_case,
-                                         editions=editions_case):
-                bilan[case] = "à jour"
-                ecrire(f"{case} : à jour")
-                continue
+            if etape in ("calques", "fin"):
+                # La suite reprend ce que le calcul a décidé (fournisseurs,
+                # éditions), sans le redécider : une machine privée de réseau
+                # en concluait « aucun pays ici, rien à faire », et l'ancien lot
+                # repartait en ligne à la place du neuf (E15_N50, 2026-12-20).
+                fait = lire_etat(dossier_lot, case).get("fait")
+                if fait:
+                    bilan[case] = "rien à faire"
+                    ecrire(f"{case} : rien à faire à l'étape {etape} ({fait})")
+                    if etape == "fin":
+                        nettoyer(dossier_lot)
+                    continue
+                de_la_case = editions_case = None
+            else:
+                renouveles = renouveler_extraits(dossier, utile)
+                if renouveles:
+                    ecrire(f"{case} : extraits renouvelés {', '.join(renouveles)}")
+                de_la_case = fournisseurs_de_zone(dossier, utile) if fournisseurs is None \
+                    else [s for s in fournisseurs if s in fournisseurs_de_zone(dossier, utile)]
+                # Une édition peut dépendre de la case (les régions de la BD TOPO
+                # qu'elle touche) : donnée alors comme édition(sud, ouest, nord, est).
+                editions_case = {s: e(*utile) if callable(e) else e for s, e in (editions or {}).items()
+                                 if s in de_la_case}
+                if not forcer and lot_a_jour(racine / case, osm=date_osm(dossier, utile), fournisseurs=de_la_case,
+                                             editions=editions_case):
+                    if etape == "calcul":
+                        _rien_de_plus(dossier_lot, "lot à jour")
+                    bilan[case] = "à jour"
+                    ecrire(f"{case} : à jour")
+                    continue
             nettoyer(travail)
             derniere = [None, 0]        # étape, dixième déjà annoncé
 
@@ -955,14 +997,6 @@ def fabriquer_lots(dossier, installation: brouter.Installation, cases: list, rac
                 bilan[case] = "données prêtes"
                 ecrire(f"{case} : données prêtes en {time.monotonic() - debut:.0f} s")
                 continue
-            # Une fabrication répartie garde son dossier d'une machine à l'autre
-            # (racine/.CASE.etapes, passé par artefact) ; « tout » travaille à part.
-            dossier_lot = racine / f".{case}.etapes" if etape != "tout" else travail
-            if etape in ("calques", "fin") and not de_la_case:
-                # Un lot OSM, fait en entier à l'étape « calcul ».
-                bilan[case] = "rien à faire"
-                ecrire(f"{case} : rien à faire à l'étape {etape} (lot OSM, fait au calcul)")
-                continue
             if etape == "calcul":
                 nettoyer(dossier_lot)
             manifeste = fabriquer(dossier, installation, case, dossier_lot, zone=None if utile == boite else utile,
@@ -975,6 +1009,8 @@ def fabriquer_lots(dossier, installation: brouter.Installation, cases: list, rac
                 continue
             _mettre_en_place(dossier_lot, racine / case)
             nettoyer(dossier_lot)
+            if etape == "calcul":
+                _rien_de_plus(dossier_lot, "lot OSM, fait au calcul")
             octets = sum(f.stat().st_size for f in (racine / case).iterdir())
             bilan[case] = "fabriqué"
             ecrire(f"{case} : fabriqué, {octets / 1e6:.1f} Mo en {time.monotonic() - debut:.0f} s")

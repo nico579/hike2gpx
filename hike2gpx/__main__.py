@@ -74,6 +74,9 @@ def main(argv=None) -> int:
     catalogue.add_argument("bundles", type=Path, help="directory of built bundles, one per cell")
     catalogue.add_argument("--publish-dir", type=Path,
                            help="copy the files there, flat (CELL.name), with the catalog: ready for a GitHub release")
+    catalogue.add_argument("--new", type=Path, metavar="DIR",
+                           help="first replace the bundles of BUNDLES by those of DIR, except a bundle that would be "
+                                "a step back (no OSM date or an older one, official paths lost)")
     frais = sous.add_parser("freshness", help="check the age of the bundles of a catalog",
                             description="Print, as Markdown, the OSM edition and age of each bundle of CATALOG and "
                                         "of each expected cell; exit 1 if a cell is missing or a bundle too old.")
@@ -159,6 +162,10 @@ def main(argv=None) -> int:
         return 0
     if args.commande == "catalog":
         from . import depot
+        # « ::warning:: » : une annotation dans la page du run GitHub.
+        for case, raison in (depot.integrer(args.new, args.bundles) if args.new else {}).items():
+            print(f"::warning::{case} : lot refusé, l'ancien reste publié ({raison})" if raison
+                  else f"{case} : lot de la semaine", flush=True)
         chemin = depot.ecrire_catalogue(args.bundles, args.publish_dir)
         lus = json.loads(chemin.read_text(encoding="utf-8"))["lots"]
         print(f"{chemin} : {len(lus)} lots, {sum(l['octets'] for l in lus) / 1e6:.0f} Mo", flush=True)

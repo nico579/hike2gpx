@@ -1,5 +1,8 @@
 import sqlite3
 import struct
+import urllib.error
+
+import pytest
 
 from hike2gpx import atkis_laender as al
 from hike2gpx import en_bloc
@@ -70,7 +73,53 @@ def test_le_lecteur_rend_les_chemins_du_land(tmp_path, monkeypatch):
     lecteur(52.50, 13.35, 52.52, 13.40)
     assert telecharges == [("https://x/BE.gpkg", al.PLAGES)]
     assert lecteur.date(52.5, 13.35, 52.52, 13.4) == "2026-11-09"
-    assert sorted(p.name for p in racine.iterdir()) == ["BE_2026-11-09.chemins.sqlite"]
+    assert sorted(p.name for p in racine.iterdir()) == ["BE_2026-11-09.chemins.sqlite", "fichiers.json"]
+
+
+def _berlin_la_nuit(tmp_path, monkeypatch, listes):
+    """Le Brandebourg et Berlin, dont les fichiers du 8 disparaissent dès que
+    le premier est pris ; rend ce qui est demandé, dans l'ordre."""
+    source = tmp_path / "source.gpkg"
+    _gpkg(source)
+    demandes = []
+
+    def fichiers():
+        demandes.append("liste")
+        date = listes.pop(0)
+        return {land: {"date": date, "url": f"https://x/{land}_{date}.gpkg"} for land in ("BB", "BE")}
+
+    def taille(url):
+        if "BE_2026-11-08" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return source.stat().st_size
+
+    def telecharger(fichier, cible, ouvrir=None, essais=3, plages=1):
+        demandes.append(fichier["url"].rsplit("/", 1)[-1])
+        cible.write_bytes(source.read_bytes())
+    monkeypatch.setattr(al, "fichiers", fichiers)
+    monkeypatch.setattr(al, "_taille", taille)
+    monkeypatch.setattr(en_bloc, "telecharger", telecharger)
+    return demandes
+
+
+def test_un_fichier_remplace_dans_la_nuit_fait_relire_la_liste(tmp_path, monkeypatch):
+    # basemap.de refait ses fichiers chaque nuit et retire ceux de la veille :
+    # la liste gardée en nommait un disparu, à chaque nouvel essai.
+    demandes = _berlin_la_nuit(tmp_path, monkeypatch, ["2026-11-08", "2026-11-09"])
+    al.Lecteur(tmp_path / "donnees").preparer(52.50, 13.35, 52.52, 13.40)
+    assert demandes == ["liste", "BB_2026-11-08.gpkg", "liste", "BE_2026-11-09.gpkg"]
+    # L'étape suivante, sur une autre machine : rien à redemander, le
+    # Brandebourg garde sa date.
+    suivant = al.Lecteur(tmp_path / "donnees")
+    assert suivant(52.50, 13.35, 52.52, 13.40) and len(demandes) == 4
+    assert {land: f["date"] for land, f in suivant.fichiers().items()} == {"BB": "2026-11-08", "BE": "2026-11-09"}
+
+
+def test_un_fichier_absent_de_la_liste_neuve_reste_une_erreur(tmp_path, monkeypatch):
+    demandes = _berlin_la_nuit(tmp_path, monkeypatch, ["2026-11-08", "2026-11-08"])
+    with pytest.raises(urllib.error.HTTPError):
+        al.Lecteur(tmp_path / "donnees").preparer(52.50, 13.35, 52.52, 13.40)
+    assert demandes.count("liste") == 2, "relue une fois, pas davantage"
 
 
 def test_l_allemagne_se_lit_en_bloc():

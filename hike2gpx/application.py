@@ -1080,11 +1080,15 @@ class Application:
 
     @staticmethod
     def _etat_au_catalogue(entree: dict, local: dict | None) -> str:
-        """absent, a_jour, ou ancien : le serveur ne publie que vers l'avant, un
-        lot dont les sources diffèrent de celles du catalogue est plus ancien."""
+        """absent, a_jour, ou ancien quand le catalogue a une autre édition. Un
+        lot du catalogue sans date OSM, ou plus vieux que celui d'ici, n'est
+        jamais proposé, comme sur le téléphone : le serveur a publié des lots
+        vides fin 2026, et la page les offrait en mise à jour de lots complets."""
         if local is None:
             return "absent"
-        return "a_jour" if local.get("sources") == entree.get("sources") else "ancien"
+        if local.get("sources") == entree.get("sources") or depot.plus_recent(local, entree):
+            return "a_jour"
+        return "ancien"
 
     def catalogue_lots(self) -> dict:
         """Les lots que publie le dépôt du serveur (depot.py), avec pour chacun

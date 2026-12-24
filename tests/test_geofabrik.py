@@ -306,6 +306,50 @@ def test_extrait_trop_gros_ecarte_sans_nouvel_essai(tmp_path, monkeypatch):
         geofabrik._telecharger(url, tmp_path / "essai.osm.pbf", ouvrir=ouvrir, attendre=pytest.fail)
 
 
+def test_un_extrait_trop_gros_ne_se_redemande_plus(tmp_path, monkeypatch):
+    # Les Alpes (2,2 Go) étaient redemandées à chaque tâche du serveur, pour
+    # relire leur taille : la Provence échouait dès que Geofabrik se taisait.
+    alpes = region("alps", 42.7, 4.8, 48.4, 16.8)
+    trop_gros = lambda demande, timeout: Reponse(  # noqa: E731
+        b"", {"Content-Length": str(geofabrik.TAILLE_MAX + 1)}, alpes["pbf"])
+    assert geofabrik.ecartes(tmp_path) == set()
+    with pytest.raises(geofabrik.ExtraitEcarte):
+        geofabrik.installer(tmp_path, alpes, ouvrir=trop_gros)
+    assert geofabrik.ecartes(tmp_path) == {"alps"}
+    maintenant = time.time()
+    monkeypatch.setattr(geofabrik.time, "time", lambda: maintenant + geofabrik.INDEX_TTL_S + 1)
+    assert geofabrik.ecartes(tmp_path) == set(), "un mois plus tard, Geofabrik a pu le redécouper"
+    monkeypatch.undo()
+    monkeypatch.setattr(geofabrik, "TAILLE_MAX", 2 * geofabrik.TAILLE_MAX)
+    assert geofabrik.ecartes(tmp_path) == set(), "écarté sous une limite plus basse"
+
+
+def test_un_disque_plein_est_une_erreur_pas_un_extrait_ecarte(tmp_path, monkeypatch):
+    # Écarté comme un extrait trop gros, il laissait un lot à trous sans rien dire.
+    monkeypatch.setattr(geofabrik.shutil, "disk_usage", lambda dossier: type("Disque", (), {"free": 1000}))
+    with pytest.raises(geofabrik.ErreurExtrait, match="Place disque") as panne:
+        geofabrik.installer(tmp_path, REGION, ouvrir=lambda demande, timeout: Reponse(
+            b"", {"Content-Length": "1000000"}, REGION["pbf"]))
+    assert not isinstance(panne.value, geofabrik.ExtraitEcarte) and geofabrik.ecartes(tmp_path) == set()
+
+
+def test_sans_index_la_fabrication_s_arrete_au_lieu_de_ne_trouver_aucun_pays(tmp_path, monkeypatch):
+    # Une liste vide se lisait « aucun pays ici » : six lots vides publiés du
+    # 2026-11-22 au 2026-12-13, sur des machines qui ne joignaient pas Geofabrik.
+    essais = []
+
+    def batir(ouvrir):
+        essais.append(1)
+        raise urllib.error.URLError("[Errno 101] Network is unreachable")
+    monkeypatch.setattr(geofabrik, "INDEX", geofabrik.Index("d'essai", "index-essai.json", batir))
+    assert geofabrik.regions(tmp_path) == [], "la page, elle, n'attend ni n'échoue"
+    geofabrik.INDEX._fil.join(10)
+    for _ in range(2):
+        with pytest.raises(geofabrik.ErreurExtrait, match="index des régions"):
+            geofabrik.regions_attendues(tmp_path)
+    assert len(essais) == 3, "demandé exprès, il se retente sans attendre une heure"
+
+
 def test_l_installation_efface_ce_qu_une_autre_a_laisse(tmp_path, monkeypatch):
     # Un import abandonné, ou un téléchargement coupé par l'arrêt du programme,
     # laisse ses fichiers de travail : la prochaine installation les efface.
