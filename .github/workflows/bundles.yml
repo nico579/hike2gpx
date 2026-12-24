@@ -696,9 +696,16 @@ jobs:
         run: |
           # Les lots publiés jusqu'ici, puis ceux de cette semaine par-dessus : le
           # catalogue liste toutes les cases, même celles qui ont échoué cette fois.
+          # S'ils ne viennent pas, rien ne se publie : leurs cases quitteraient le
+          # catalogue, et rien ne retiendrait un lot qui recule (depot.recul).
           mkdir -p "$RUNNER_TEMP/publie" "$RUNNER_TEMP/lots"
-          # Les fichiers des lots seulement (E5_N40.…, W5_N45.…), pas les reliefs.
-          gh release download bundles --repo "$GITHUB_REPOSITORY" --pattern "[EW]*" --dir "$RUNNER_TEMP/publie" || true
+          fichiers=$(bash .github/reessayer.sh 3 gh api "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.tag_name == "bundles") | .assets[].name')
+          if grep -qx catalog.json <<< "$fichiers"; then      # sans catalogue : la toute première fabrication
+            # Les fichiers des lots seulement (E5_N40.…, W5_N45.…), pas les reliefs.
+            bash .github/reessayer.sh 3 gh release download bundles --repo "$GITHUB_REPOSITORY" \
+              --pattern "[EW]*" --dir "$RUNNER_TEMP/publie" --clobber
+          fi
           for f in "$RUNNER_TEMP"/publie/*.*.*; do
             [ -e "$f" ] || continue
             nom=${f##*/}; case=${nom%%.*}
@@ -719,7 +726,8 @@ jobs:
           gh release view bundles --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create bundles --repo "$GITHUB_REPOSITORY" --title "Lots hors ligne de hike2gpx" \
                  --notes "Lots hors ligne des cases BRouter, refaits chaque semaine. Catalogue : catalog.json."
-          gh release upload bundles "$RUNNER_TEMP"/publication/* --repo "$GITHUB_REPOSITORY" --clobber
+          # Repris au besoin : --clobber efface l'ancien fichier avant d'envoyer le neuf.
+          bash .github/reessayer.sh 3 gh release upload bundles "$RUNNER_TEMP"/publication/* --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Fraîcheur des lots
         # Un lot qui échoue chaque semaine reste publié, et le téléphone le croit
