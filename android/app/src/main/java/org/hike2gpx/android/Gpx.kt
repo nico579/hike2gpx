@@ -58,18 +58,10 @@ object Gpx {
     fun ecrireTrace(points: List<PointTrace>, nom: String = "hike2gpx",
                     description: String? = null,
                     pointsNommes: List<PointNomme> = emptyList()): String {
-        val heure = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
+        val heure = heureUtc()
         val gpx = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
             .append("<gpx version=\"1.1\" creator=\"hike2gpx\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
-        for (w in pointsNommes) {
-            if (!w.valide) continue
-            gpx.append("<wpt lat=\"").append(w.lat).append("\" lon=\"").append(w.lon).append("\"><name>")
-                .append(echapper(w.nom.trim())).append("</name>")
-            if (w.instant > 0) gpx.append("<time>").append(heure.format(Date(w.instant))).append("</time>")
-            gpx.append("</wpt>\n")
-        }
+        for (w in pointsNommes) ecrireWpt(gpx, w, heure)
         gpx.append("<trk><name>").append(echapper(nom)).append("</name>")
         if (description != null) gpx.append("<desc>").append(echapper(description)).append("</desc>")
         gpx.append("<trkseg>\n")
@@ -80,6 +72,31 @@ object Gpx {
             gpx.append("</trkpt>\n")
         }
         return gpx.append("</trkseg></trk></gpx>\n").toString()
+    }
+
+    /**
+     * Des points nommés seuls, en GPX 1.1 : un `<wpt>` par point, sans trace.
+     * Le fichier se relit avec [lirePointsNommes] et s'importe dans d'autres
+     * applications comme dans hike2gpx.
+     */
+    fun ecrirePoints(points: List<PointNomme>): String {
+        val heure = heureUtc()
+        val gpx = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+            .append("<gpx version=\"1.1\" creator=\"hike2gpx\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+        for (w in points) ecrireWpt(gpx, w, heure)
+        return gpx.append("</gpx>\n").toString()
+    }
+
+    private fun heureUtc() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+
+    private fun ecrireWpt(gpx: StringBuilder, w: PointNomme, heure: SimpleDateFormat) {
+        if (!w.valide) return
+        gpx.append("<wpt lat=\"").append(w.lat).append("\" lon=\"").append(w.lon).append("\"><name>")
+            .append(echapper(w.nom.trim())).append("</name>")
+        if (w.instant > 0) gpx.append("<time>").append(heure.format(Date(w.instant))).append("</time>")
+        gpx.append("</wpt>\n")
     }
 
     /** Relit un GPX de l'historique : latitude, longitude, altitude et heure des points. */

@@ -141,7 +141,9 @@ nom saisi et le lieu choisi dans `traces/points.json`. Chacun est un repère de
 la carte, un toucher montre son nom et ses coordonnées ; la page « Mes points »
 les liste du plus récent au plus ancien, et un toucher sur un point propose de
 le voir sur la carte, de calculer un itinéraire depuis la position GPS, de
-naviguer avec une autre application ou de le supprimer. Pendant un
+naviguer avec une autre application ou de le supprimer. Des cases à cocher
+sélectionnent plusieurs points, tous ou aucun, pour les supprimer ou les
+exporter en GPX (un `<wpt>` par point, dans Téléchargements). Pendant un
 enregistrement, le point ajouté part aussi dans la trace en cours, en balise
 `<wpt>` avant la trace, et au journal : une trace interrompue le retrouve.
 

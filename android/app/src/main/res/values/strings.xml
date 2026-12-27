@@ -328,10 +328,19 @@
     <string name="point_ajoute">Point “%1$s” added.</string>
     <string name="point_ajoute_trace">Point “%1$s” added to the track.</string>
     <string name="points_aucun">No named points. Long-press the map to add one.</string>
-    <string name="points_aide">Touch a point to see it on the map, route to it or delete it.</string>
+    <string name="points_aide">Check points to export them as GPX or delete them. Touch a point to show it on the map, route to it or navigate.</string>
+    <string name="points_tout_cocher">Select all</string>
+    <string name="points_tout_decocher">Clear all</string>
+    <string name="points_exporter">Export as GPX</string>
+    <string name="points_supprimer_titre">Delete points</string>
+    <string name="points_supprimer_message_plusieurs">Delete %1$d points?</string>
     <plurals name="points_restaures">
         <item quantity="one">%1$d point restored from the GPX.</item>
         <item quantity="other">%1$d points restored from the GPX.</item>
+    </plurals>
+    <plurals name="points_supprimes">
+        <item quantity="one">%1$d point deleted.</item>
+        <item quantity="other">%1$d points deleted.</item>
     </plurals>
     <string name="point_voir">Show on the map</string>
     <string name="point_supprimer_message">Delete the point “%1$s”?</string>

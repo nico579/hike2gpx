@@ -216,6 +216,8 @@ class MainActivity : Activity() {
     private val tracesImportees = mutableListOf<Polyline>()
     /** Les points nommés posés par un appui long, gardés dans traces/points.json. */
     private val pointsNommes = mutableListOf<PointNomme>()
+    /** Les points cochés dans « Mes points » ; la sélection suit les rafraîchissements. */
+    private val pointsCoches = linkedSetOf<PointNomme>()
     private val reperesPoints = mutableListOf<Marker>()
     private var fenetrePoints: LinearLayout? = null
     private var dialoguePoints: AlertDialog? = null
@@ -3202,34 +3204,136 @@ class MainActivity : Activity() {
     private fun remplirPoints() {
         val colonne = fenetrePoints ?: return
         colonne.removeAllViews()
+        // Un point effacé hors de la page ne reste pas coché.
+        pointsCoches.retainAll(pointsNommes.toSet())
         if (pointsNommes.isEmpty()) {
             colonne.addView(TextView(this).apply { setText(R.string.points_aucun) })
             return
         }
+        // Les deux actions portent sur les points cochés : les exporter en GPX
+        // ou les effacer. Elles restent visibles, grisées sans coche, comme
+        // dans « Mes traces ».
+        val exporter = Button(this).apply {
+            setText(R.string.points_exporter)
+            setOnClickListener { exporterPoints() }
+        }.avecIcone(R.drawable.ic_btn_telecharger)
+        val supprimer = Button(this).apply {
+            setText(R.string.supprimer)
+            setOnClickListener { confirmerSuppressionPoints() }
+        }.avecIcone(R.drawable.ic_btn_supprimer, rouge = true)
+        fun majActions() {
+            exporter.isEnabled = pointsCoches.isNotEmpty()
+            supprimer.isEnabled = pointsCoches.isNotEmpty()
+        }
+        majActions()
+        colonne.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(exporter, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(supprimer, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        fun boutonSelection(texte: Int, action: () -> Unit) = Button(this).apply {
+            setText(texte)
+            textSize = 12f
+            isAllCaps = false
+            minWidth = 0; minimumWidth = 0
+            setPadding(dp(8), paddingTop, dp(8), paddingBottom)
+            setOnClickListener { action() }
+        }
+        val tous = boutonSelection(R.string.points_tout_cocher) {
+            pointsCoches.addAll(pointsNommes)
+            remplirPoints()
+        }
+        val aucun = boutonSelection(R.string.points_tout_decocher) {
+            pointsCoches.clear()
+            remplirPoints()
+        }
+        fun majSelection() {
+            tous.isEnabled = pointsNommes.any { it !in pointsCoches }
+            aucun.isEnabled = pointsCoches.isNotEmpty()
+        }
+        majSelection()
+        colonne.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(tous, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(aucun, LinearLayout.LayoutParams(0, -2, 1f))
+        })
         colonne.addView(TextView(this).apply {
             setText(R.string.points_aide)
-            textSize = 12f
-            setPadding(0, 0, 0, dp(6))
+            textSize = 13f
+            setPadding(0, dp(4), 0, 0)
         })
         for (point in pointsNommes.asReversed()) {
             val ligne = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val coche = CheckBox(this).apply {
+                isChecked = point in pointsCoches
+                contentDescription = point.nom
+                setOnCheckedChangeListener { _, v ->
+                    if (v) pointsCoches.add(point) else pointsCoches.remove(point)
+                    majActions()
+                    majSelection()
+                }
+            }
+            ligne.addView(coche)
+            // La ligne elle-même ouvre le menu du point, comme avant : la case
+            // ne prend que son carré pour ne pas cacher les coordonnées.
+            ligne.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 isClickable = true
                 setBackgroundResource(android.R.drawable.list_selector_background)
                 setPadding(dp(4), dp(8), dp(4), dp(8))
                 setOnClickListener { menuPointNomme(point) }
-            }
-            ligne.addView(TextView(this).apply {
-                text = point.nom
-                textSize = 16f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            })
-            ligne.addView(TextView(this).apply {
-                text = String.format(Locale.US, "%.6f, %.6f", point.lat, point.lon)
-                textSize = 12f
-            })
+                addView(TextView(this@MainActivity).apply {
+                    text = point.nom
+                    textSize = 16f
+                    setTypeface(typeface, Typeface.BOLD)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = String.format(Locale.US, "%.6f, %.6f", point.lat, point.lon)
+                    textSize = 12f
+                })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
             colonne.addView(ligne)
         }
+    }
+
+    /** Les points cochés de « Mes points », dans l'ordre de points.json. */
+    private fun pointsSelectionnes(): List<PointNomme> = pointsNommes.filter { it in pointsCoches }
+
+    /** Exporte en GPX les points cochés, dans Téléchargements (ou par le sélecteur avant Android 10). */
+    private fun exporterPoints() {
+        val choisis = pointsSelectionnes()
+        if (choisis.isEmpty()) return
+        val nom = "points-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".gpx"
+        contenuExport = Gpx.ecrirePoints(choisis).toByteArray(Charsets.UTF_8)
+        fichierTrace = null
+        lancerExport(nom)
+    }
+
+    /** Supprime les points cochés après confirmation, puis rafraîchit la carte et la page. */
+    private fun confirmerSuppressionPoints() {
+        val choisis = pointsSelectionnes()
+        if (choisis.isEmpty()) return
+        val message = if (choisis.size == 1)
+            getString(R.string.point_supprimer_message, choisis[0].nom)
+        else getString(R.string.points_supprimer_message_plusieurs, choisis.size)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.points_supprimer_titre)
+            .setMessage(message)
+            .setPositiveButton(R.string.supprimer) { _, _ ->
+                pointsNommes.removeAll(choisis.toSet())
+                pointsCoches.clear()
+                garderPointsNommes()
+                dessinerPointsNommes()
+                remplirPoints()
+                Toast.makeText(this,
+                    resources.getQuantityString(R.plurals.points_supprimes, choisis.size, choisis.size),
+                    Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun menuPointNomme(p: PointNomme) {
@@ -3260,6 +3364,7 @@ class MainActivity : Activity() {
             .setMessage(getString(R.string.point_supprimer_message, p.nom))
             .setPositiveButton(R.string.supprimer) { _, _ ->
                 pointsNommes.remove(p)
+                pointsCoches.remove(p)
                 garderPointsNommes()
                 dessinerPointsNommes()
                 remplirPoints()
