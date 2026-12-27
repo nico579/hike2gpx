@@ -3212,7 +3212,7 @@ async function chargerGpx(fichier) {
             html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4m0 1h11l-2 4 2 4H6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>',
             iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -9],
           }),
-          title: point.nom, pane: "pointsImportes",
+          pane: "pointsImportes",
         }).bindTooltip(echapper(point.nom), { direction: "top", offset: [0, -10] })
           .bindPopup(() => bullePointImporte(point)).addTo(traceGpxImporte);
         minLat = Math.min(minLat, point.lat); minLon = Math.min(minLon, point.lon);
