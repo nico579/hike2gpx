@@ -26,8 +26,9 @@ sans être effacée.
 La page « Mes traces » réunit tous les GPX que l'application garde dans
 `traces/`, en trois sections : les itinéraires planifiés et enregistrés en GPX
 (`itineraire-…`), les fichiers importés (`importe-…`) et les traces GPS
-(`trace-…`). Un fichier importé y est copié tel quel quand c'est un GPX, ou
-converti en GPX quand c'est un KML (ses segments, sans le trait qui les joint).
+(`2026-10-02_12-50.gpx`). Un fichier importé y est copié tel quel quand c'est
+un GPX, ou converti en GPX quand c'est un KML (ses segments, sans le trait qui
+les joint).
 Les points `<wpt>` d'un GPX importé rejoignent « Mes points » et la carte, sans
 doublon quand on réimporte le même fichier.
 Toucher une ligne ouvre aussitôt sa fiche — nombre de points, distance, D+ et

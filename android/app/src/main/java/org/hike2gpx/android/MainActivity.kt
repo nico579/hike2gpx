@@ -103,6 +103,7 @@ import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
@@ -1844,14 +1845,16 @@ class MainActivity : Activity() {
     /** Le nom lisible d'un fichier de traces/ : la date d'un itinéraire ou d'une trace, le nom d'un import. */
     private fun nomTrace(f: File): String {
         val base = f.nameWithoutExtension
-        val horodatage = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
-        val lisible = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-        fun date(prefixe: String, format: Int): String? =
+        val ancien = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.US)
+        val lisible = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.getDefault())
+        fun ancienAvec(prefixe: String): LocalDateTime? =
             if (!base.startsWith(prefixe)) null
-            else runCatching { horodatage.parse(base.removePrefix(prefixe)) }.getOrNull()
-                ?.let { getString(format, lisible.format(it)) }
-        return date(PREFIXE_ITINERAIRE, R.string.trace_nom_itineraire)
-            ?: date(PREFIXE_TRACE, R.string.trace_nom_enregistree)
+            else runCatching { LocalDateTime.parse(base.removePrefix(prefixe), ancien) }.getOrNull()
+        fun date(instant: LocalDateTime?, format: Int): String? =
+            instant?.let { getString(format, lisible.format(it)) }
+        return date(ancienAvec(PREFIXE_ITINERAIRE), R.string.trace_nom_itineraire)
+            ?: date(NomsGpx.instantTraceEnregistree(base) ?: ancienAvec(PREFIXE_TRACE),
+                R.string.trace_nom_enregistree)
             ?: base.removePrefix(PREFIXE_IMPORT)
     }
 
@@ -3581,7 +3584,7 @@ class MainActivity : Activity() {
 
     private fun demarrerEnregistrement() {
         val dossier = dossierTraces().apply { mkdirs() }
-        val nom = PREFIXE_TRACE + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".gpx"
+        val nom = NomsGpx.traceEnregistree(libre = { !File(dossier, it).exists() })
         val trace = TraceGps(reglages.distanceMin, reglages.dureeMin * 1_000L, reglages.precisionMax)
         EnregistrementGps.demarrer(trace, File(dossier, nom))
         // Le service tient le GPS écran éteint ; sans la notification (refusée
@@ -3880,7 +3883,7 @@ class MainActivity : Activity() {
     /**
      * Un GPX gardé dans `traces/`, pour la page « Mes traces » : l'itinéraire
      * planifié et le fichier importé y entrent avec leur propre préfixe, à
-     * côté des traces GPS (« trace-… »).
+     * côté des traces GPS (« 2026-10-02_12-50.gpx »).
      */
     private fun garderTrace(nom: String, texte: String) {
         try {
@@ -4060,7 +4063,7 @@ class MainActivity : Activity() {
         if (dernier == null) {
             etat.setText(R.string.rien_a_exporter); return
         }
-        // Horodaté comme la trace GPS (« trace-… »), avec son propre préfixe pour ne pas les confondre.
+        // Horodaté comme la trace GPS, avec son propre préfixe pour ne pas les confondre.
         val nom = PREFIXE_ITINERAIRE + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".gpx"
         val coordonnees = dernier?.coordonnees ?: return
         val texte = Gpx.ecrire(coordonnees)
