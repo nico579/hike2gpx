@@ -115,4 +115,22 @@ class GpxTest {
         assertTrue(Gpx.lirePointsNommes(texte).isEmpty())
         assertTrue(Gpx.lirePointsNommes("").isEmpty())
     }
+
+    @Test fun les_points_exportes_se_relisent_sans_trace() {
+        val points = listOf(
+            PointNomme("Refuge & <eau>", 43.3, 6.0, 1_700_000_000_000L),
+            PointNomme("Sans heure", 43.4, 6.1, 0L),
+        )
+        val texte = Gpx.ecrirePoints(points)
+        assertTrue(texte.startsWith("<?xml"))
+        assertTrue(texte.contains("<gpx version=\"1.1\""))
+        assertTrue(texte.contains("<name>Refuge &amp; &lt;eau&gt;</name>"))
+        assertEquals(points, Gpx.lirePointsNommes(texte))
+        assertTrue(Gpx.lireTrace(texte).isEmpty())
+    }
+
+    @Test fun un_point_invalide_n_est_pas_exporte() {
+        val texte = Gpx.ecrirePoints(listOf(PointNomme("", 43.3, 6.0)))
+        assertTrue(Gpx.lirePointsNommes(texte).isEmpty())
+    }
 }

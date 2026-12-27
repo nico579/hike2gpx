@@ -143,7 +143,8 @@ quand le GPS bouge et arrêté par un bouton rond bleu —, « Ajouter un point
 ici » avec son nom, la copie des coordonnées et la navigation par une autre
 application. Les points nommés se retrouvent dans « Mes points », sont dessinés
 sur la carte et, pendant un enregistrement, entrent aussi dans le GPX de la
-trace.
+trace. Dans « Mes points », des cases à cocher (tout cocher ou tout décocher)
+permettent de supprimer plusieurs points ou de les exporter en GPX.
 
 <img src="docs/images/telephone-tracer.png" alt="Un parcours tracé sur le téléphone, avec son relief et sa légende" width="260">
 

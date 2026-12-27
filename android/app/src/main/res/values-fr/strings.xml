@@ -326,10 +326,19 @@
     <string name="point_ajoute">Point « %1$s » ajouté.</string>
     <string name="point_ajoute_trace">Point « %1$s » ajouté à la trace.</string>
     <string name="points_aucun">Aucun point nommé. Un appui long sur la carte en ajoute un.</string>
-    <string name="points_aide">Touchez un point pour le voir sur la carte, calculer un itinéraire jusqu’à lui ou le supprimer.</string>
+    <string name="points_aide">Cochez des points pour les exporter en GPX ou les supprimer. Touchez un point pour le voir sur la carte, calculer un itinéraire jusqu’à lui ou naviguer.</string>
+    <string name="points_tout_cocher">Tout cocher</string>
+    <string name="points_tout_decocher">Tout décocher</string>
+    <string name="points_exporter">Exporter en GPX</string>
+    <string name="points_supprimer_titre">Supprimer les points</string>
+    <string name="points_supprimer_message_plusieurs">Supprimer %1$d points ?</string>
     <plurals name="points_restaures">
         <item quantity="one">%1$d point restauré depuis le GPX.</item>
         <item quantity="other">%1$d points restaurés depuis le GPX.</item>
+    </plurals>
+    <plurals name="points_supprimes">
+        <item quantity="one">%1$d point supprimé.</item>
+        <item quantity="other">%1$d points supprimés.</item>
     </plurals>
     <string name="point_voir">Voir sur la carte</string>
     <string name="point_supprimer_message">Supprimer le point « %1$s » ?</string>
