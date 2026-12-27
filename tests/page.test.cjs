@@ -39,7 +39,7 @@ function charger(preferences = {}, documentGpx = null) {
     bindPopup(contenu) { this.popupLie = true; this.popupContenu = contenu; return this; },
     unbindPopup() { this.popupLie = false; return this; },
     dragging: { actif: true, enable() { this.actif = true; }, disable() { this.actif = false; } },
-    bindTooltip() { return this; },
+    bindTooltip(texte, options) { this.tooltip = texte; this.tooltipOptions = options; return this; },
     on(name, handler) { this.handlers[name] = handler; return this; }, setIcon() { return this; }, clearLayers() { this.layers = []; }, remove() { this.removed = true; if (this.addedTo?.layers) this.addedTo.layers = this.addedTo.layers.filter((c) => c !== this); }, closePopup() {} });
   const carte = { handlers: {}, layers: [], zoom: 14,
     eachLayer(f) { const voir = (c) => { f(c); (c.layers || []).forEach(voir); }; this.layers.forEach(voir); }, setView(center, zoom) { this.center = center; this.viewZoom = zoom; return this; },
@@ -536,6 +536,67 @@ test("un GPX chargé se coche dans les couches sans perdre son tracé", async ()
   page.majLegende();
   assert.equal(ligneLegende(elements, "gpx").hidden, true);
   assert.equal(elements.get("chargerGpxTexte").textContent, "Importer un GPX ou un KML");
+});
+
+function documentGpxAvecPoints(points = [], trace = [[43.3, 6], [43.31, 6.02]]) {
+  const attributs = (lat, lon) => ({
+    getAttribute: (nom) => nom === "lat" ? lat : nom === "lon" ? lon : null,
+  });
+  return { documentElement: { localName: "gpx" }, getElementsByTagName: () => [],
+    getElementsByTagNameNS(_ns, nom) {
+      if (nom === "wpt") return points.map(([lat, lon, texte]) => ({ ...attributs(lat, lon),
+        children: texte == null ? [] : [{ localName: "name", textContent: texte }] }));
+      if (nom === "trkseg") return [{ getElementsByTagNameNS: (_n, tag) => tag === "trkpt"
+        ? trace.map(([lat, lon]) => ({ ...attributs(String(lat), String(lon)), children: [] })) : [] }];
+      return [];
+    } };
+}
+
+test("les points nommés d'un GPX importé s'affichent sur la carte, comme sur le téléphone", async () => {
+  const document = documentGpxAvecPoints([
+    ["43.3", "6", " Barrière 1 "],
+    ["43.32", "6.03", "Dolmen"],
+    ["43.3", "6", "<b>Pont</b>"],
+    ["43.3", "6", null],
+    ["95", "6", "Hors bornes"],
+    [null, null, "Sans coordonnées"],
+  ]);
+  const { page, elements, carte } = charger({}, document);
+  await elements.get("fichierGpx").ecouteurs.change[0]({ target: {
+    files: [{ name: "rando.gpx", size: 250, text: async () => "<gpx/>" }], value: "rando.gpx" } });
+  assert.equal(page.traceGpxImporte.layers.length, 5,
+    "2 traits pour la trace, 3 marqueurs pour les <wpt> nommés");
+  const marqueurs = page.traceGpxImporte.layers.filter((l) => l.options?.title);
+  assert.deepEqual(marqueurs.map((m) => m.options.title), ["Barrière 1", "Dolmen", "<b>Pont</b>"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(marqueurs[0].position)), [43.3, 6]);
+  assert.equal(marqueurs[0].options.pane, "pointsImportes");
+  assert.equal(marqueurs[0].options.icon.options.className, "point-importe");
+  assert.equal(marqueurs[0].tooltip, "Barrière 1");
+  assert.equal(marqueurs[2].tooltip, "&lt;b&gt;Pont&lt;/b&gt;", "le nom est échappé dans l'infobulle");
+  const [nom, coordonnees] = marqueurs[1].popupContenu().enfants;
+  assert.equal(nom.enfants[0].textContent, "Dolmen");
+  assert.equal(coordonnees.textContent, "43.320000, 6.030000");
+  // La vue englobe aussi les points nommés, même hors des tirets.
+  assert.equal(JSON.stringify(carte.fit.bounds), "[[43.3,6],[43.32,6.03]]");
+  // Les points nommés sont retirés avec l'import.
+  elements.get("chargerGpx").click();
+  assert.equal(page.traceGpxImporte.layers.length, 0);
+  assert.equal(page.etat.points.length, 0);
+});
+
+test("un nouvel import remplace les points nommés du précédent", async () => {
+  const document = documentGpxAvecPoints([["43.3", "6", "Barrière 1"]]);
+  const { page, elements } = charger({}, document);
+  const importer = (name) => elements.get("fichierGpx").ecouteurs.change[0]({ target: {
+    files: [{ name, size: 250, text: async () => "<gpx/>" }], value: name } });
+  await importer("premier.gpx");
+  assert.equal(page.traceGpxImporte.layers.filter((l) => l.options?.title).length, 1);
+  document.getElementsByTagNameNS = (_ns, nom) => nom === "trkseg"
+    ? [{ getElementsByTagNameNS: (_n, tag) => tag === "trkpt"
+      ? [{ getAttribute: (a) => a === "lat" ? "43.3" : "6" }] : [] }] : [];
+  await importer("second.gpx");
+  assert.equal(page.traceGpxImporte.layers.length, 2, "plus de marqueur du premier fichier");
+  assert.equal(page.traceGpxImporte.layers.filter((l) => l.options?.title).length, 0);
 });
 
 test("la bulle d'une trace importée la retire, sans passer par le menu", async () => {
