@@ -99,7 +99,9 @@ parcours. Un GPX se dessine en tirets jaunes. Un KML garde les couleurs et les
 [gpx2dash](https://github.com/nico579/gpx2dash) avec des centaines de traces
 s'affiche d'un coup. Un clic sur une trace ouvre sa bulle : son lieu, sa date,
 sa distance, son dénivelé (celui de gpx2elev, avec son modèle de terrain) et
-sa durée. La même entrée, devenue « Retirer l'import », l'efface.
+sa durée. Les points nommés du GPX (`<wpt>`) s'affichent eux aussi sur la
+carte : leur nom au survol, leurs coordonnées au clic. La même entrée, devenue
+« Retirer l'import », les efface avec le tracé.
 
 **La partager sur le téléphone.** Sélectionnez les cases déjà présentes sur
 l'ordinateur (en vert) et cliquez « Partager » : un QR code s'affiche. Le

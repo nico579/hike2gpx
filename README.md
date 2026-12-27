@@ -92,7 +92,9 @@ drawn as yellow dashes. A KML keeps the colours and widths of its file, as in
 Géoportail: the one [gpx2dash](https://github.com/nico579/gpx2dash) builds with
 hundreds of tracks shows at once. A click on a track opens its bubble: its
 place, date, distance, elevation gain (gpx2elev's, with its terrain model) and
-walking time. The same entry, now "Remove the import", clears it.
+walking time. The GPX's named points (`<wpt>`) also show on the map: their name
+on hover, their coordinates on click. The same entry, now "Remove the import",
+clears them along with the track.
 
 **Share it with the phone.** Select the cells already on the computer (in
 green) and click "Share": a QR code appears. The phone must be on the same

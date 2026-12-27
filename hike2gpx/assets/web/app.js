@@ -1016,6 +1016,9 @@ carte.on("baselayerchange", (e) => {
 carte.createPane("trace").style.zIndex = 450;
 carte.createPane("sensTrace").style.zIndex = 451;
 carte.createPane("gpxImporte").style.zIndex = 449;
+// Les points nommés (<wpt>) d'un fichier importé : un calque à part du canevas
+// du tracé, pour rester cliquables au-dessus de ses tirets.
+carte.createPane("pointsImportes").style.zIndex = 453;
 carte.createPane("obstaclesOsm").style.zIndex = 452;
 const traceGpxImporte = L.layerGroup();
 // Un KML porte souvent des centaines de traces : un seul canevas, une marge de clic de 6 px.
@@ -2815,6 +2818,16 @@ function texteEnfantGpx(element, nom) {
   return null;
 }
 
+function coordonneesPointGpx(point) {
+  const latitude = point.getAttribute("lat");
+  const longitude = point.getAttribute("lon");
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (!latitude?.trim() || !longitude?.trim() || !Number.isFinite(lat) || !Number.isFinite(lon)
+    || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return [lat, lon];
+}
+
 function lireTracesGpx(source) {
   const xml = new DOMParser().parseFromString(source, "application/xml");
   if (xml.documentElement?.localName !== "gpx" || xml.getElementsByTagName("parsererror").length) {
@@ -2825,12 +2838,9 @@ function lireTracesGpx(source) {
   const lirePoints = (parent, nom) => {
     const instants = [];
     const points = Array.from(parent.getElementsByTagNameNS("*", nom), (point) => {
-      const latitude = point.getAttribute("lat");
-      const longitude = point.getAttribute("lon");
-      const lat = Number(latitude);
-      const lon = Number(longitude);
-      if (!latitude?.trim() || !longitude?.trim() || !Number.isFinite(lat) || !Number.isFinite(lon)
-        || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error(t("gpx.invalide"));
+      const coordonnee = coordonneesPointGpx(point);
+      if (!coordonnee) throw new Error(t("gpx.invalide"));
+      const [lat, lon] = coordonnee;
       // L'altitude et l'heure servent au détail de la trace ; la géométrie
       // reste [lat, lon], Leaflet lit l'altitude quand elle est là.
       const texteAltitude = texteEnfantGpx(point, "ele");
@@ -2838,9 +2848,9 @@ function lireTracesGpx(source) {
       const texteInstant = texteEnfantGpx(point, "time");
       const instant = texteInstant ? Date.parse(texteInstant) : NaN;
       instants.push(Number.isFinite(instant) ? instant : null);
-      const coordonnee = [lat, lon];
-      if (Number.isFinite(altitude)) coordonnee.push(altitude);
-      return coordonnee;
+      const pointGpx = [lat, lon];
+      if (Number.isFinite(altitude)) pointGpx.push(altitude);
+      return pointGpx;
     });
     return { points, instants };
   };
@@ -2859,7 +2869,15 @@ function lireTracesGpx(source) {
     }
   }
   if (!segments.length) throw new Error(t("gpx.invalide"));
-  return { segments, heures };
+  // Les points nommés (<wpt>) accompagnent le tracé, comme sur le téléphone :
+  // un <wpt> sans nom ou hors bornes est ignoré.
+  const pointsNommes = [];
+  for (const point of xml.getElementsByTagNameNS("*", "wpt")) {
+    const coordonnee = coordonneesPointGpx(point);
+    const nom = texteEnfantGpx(point, "name")?.trim();
+    if (coordonnee && nom) pointsNommes.push({ nom, lat: coordonnee[0], lon: coordonnee[1] });
+  }
+  return { segments, heures, pointsNommes };
 }
 
 // KML (Google Earth, Géoportail, gpx2dash…) : une trace par Placemark, avec la
@@ -3144,6 +3162,14 @@ function bulleTraceImportee(trace) {
   return div;
 }
 
+function bullePointImporte(point) {
+  const div = document.createElement("div");
+  div.className = "bulle";
+  div.append(paragraphe(point.nom, true),
+    paragraphe(`${point.lat.toFixed(6)}, ${point.lon.toFixed(6)}`));
+  return div;
+}
+
 async function chargerGpx(fichier) {
   const sequence = ++sequenceImportGpx;
   $("erreurGpx").hidden = true;
@@ -3178,6 +3204,19 @@ async function chargerGpx(fichier) {
           minLat = Math.min(minLat, lat); minLon = Math.min(minLon, lon);
           maxLat = Math.max(maxLat, lat); maxLon = Math.max(maxLon, lon);
         }
+      }
+      for (const point of trace.pointsNommes || []) {
+        L.marker([point.lat, point.lon], {
+          icon: L.divIcon({
+            className: "point-importe",
+            html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4m0 1h11l-2 4 2 4H6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>',
+            iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -9],
+          }),
+          title: point.nom, pane: "pointsImportes",
+        }).bindTooltip(echapper(point.nom), { direction: "top", offset: [0, -10] })
+          .bindPopup(() => bullePointImporte(point)).addTo(traceGpxImporte);
+        minLat = Math.min(minLat, point.lat); minLon = Math.min(minLon, point.lon);
+        maxLat = Math.max(maxLat, point.lat); maxLon = Math.max(maxLon, point.lon);
       }
     }
     nomGpxImporte = nom;
