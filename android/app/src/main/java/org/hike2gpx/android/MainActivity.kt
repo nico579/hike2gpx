@@ -526,7 +526,7 @@ class MainActivity : Activity() {
             // planification quand on n'enregistre pas.
             setOnClickListener {
                 when {
-                    EnregistrementGps.actif -> arreterEnregistrement()
+                    EnregistrementGps.actif -> confirmerArretEnregistrement()
                     modePlan -> basculerPlanification()
                 }
             }
@@ -1026,7 +1026,9 @@ class MainActivity : Activity() {
         trace = Polyline(carte).apply {
             setPoints(geo)
             outlinePaint.color = COULEUR_ITINERAIRE
-            outlinePaint.strokeWidth = 8f
+            // Épaisseur en dp : 8 px bruts étaient trop fins sur les écrans denses.
+            outlinePaint.strokeWidth = dp(6).toFloat()
+            outlinePaint.strokeCap = Paint.Cap.ROUND
         }
         val demi = dp(FLECHE_DP) / 2
         flechesTrace = listOf(MilestoneManager(
@@ -2947,20 +2949,49 @@ class MainActivity : Activity() {
         EXECUTEUR_TRACE.execute {
             val nom = nomAffiche(adresse)
             var octets: ByteArray? = null
+            var points: List<PointNomme> = emptyList()
             val traces = try {
                 val lus = contentResolver.openInputStream(adresse)?.use { it.readBytes() }
                 octets = lus
                 if (lus == null || lus.size > IMPORT_MAX_OCTETS) null
-                else TracesImportees.lire(String(lus, Charsets.UTF_8), nom)
+                else {
+                    val texte = String(lus, Charsets.UTF_8)
+                    val lues = TracesImportees.lire(texte, nom)
+                    if (lues.isNotEmpty()) points = Gpx.lirePointsNommes(texte)
+                    lues
+                }
             } catch (e: Exception) {
                 null
             }
             if (!traces.isNullOrEmpty()) garderImport(nom, octets, traces)
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                if (traces.isNullOrEmpty()) etat.setText(R.string.import_invalide) else afficherImport(traces, nom)
+                if (traces.isNullOrEmpty()) {
+                    etat.setText(R.string.import_invalide)
+                } else {
+                    afficherImport(traces, nom)
+                    restaurerPointsImportes(points)
+                }
             }
         }
+    }
+
+    /**
+     * Les points `<wpt>` d'un GPX importé rejoignent « Mes points » : exporter
+     * une trace garde ses points, et l'importer les restaure sans doublon.
+     */
+    private fun restaurerPointsImportes(points: List<PointNomme>) {
+        if (points.isEmpty()) return
+        val (fusionnes, ajoutes) = Points.fusionner(pointsNommes, points)
+        if (ajoutes == 0) return
+        pointsNommes.clear()
+        pointsNommes.addAll(fusionnes)
+        garderPointsNommes()
+        dessinerPointsNommes()
+        if (fenetrePoints != null) remplirPoints()
+        Toast.makeText(this,
+            resources.getQuantityString(R.plurals.points_restaures, ajoutes, ajoutes),
+            Toast.LENGTH_SHORT).show()
     }
 
     /** Chaque trace dans la couleur de son fichier (un GPX en jaune, comme sur le PC) ; un toucher ouvre sa fiche. */
@@ -3531,7 +3562,21 @@ class MainActivity : Activity() {
     }
 
     private fun basculerEnregistrement() {
-        if (EnregistrementGps.actif) arreterEnregistrement() else avecPosition { demarrerEnregistrement() }
+        if (EnregistrementGps.actif) confirmerArretEnregistrement() else avecPosition { demarrerEnregistrement() }
+    }
+
+    /**
+     * Arrêter la trace demande confirmation : un toucher involontaire sur le
+     * carré rouge ne doit pas terminer l'enregistrement en pleine randonnée.
+     */
+    private fun confirmerArretEnregistrement() {
+        if (!EnregistrementGps.actif) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.trace_arreter_titre)
+            .setMessage(R.string.trace_arreter_message)
+            .setPositiveButton(R.string.arreter) { _, _ -> arreterEnregistrement() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun demarrerEnregistrement() {

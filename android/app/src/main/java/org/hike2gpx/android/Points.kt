@@ -3,6 +3,7 @@ package org.hike2gpx.android
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.abs
 
 /**
  * Un point nommé posé sur la carte par un appui long : son nom, ses
@@ -59,5 +60,26 @@ object Points {
             if (point.valide) points.add(point)
         }
         return points
+    }
+
+    /**
+     * Ajoute à [existants] les points [importes] qui n'y sont pas déjà : même
+     * nom et mêmes coordonnées à un centimètre près. Rend la liste fusionnée
+     * et le nombre de points ajoutés.
+     */
+    fun fusionner(existants: List<PointNomme>, importes: List<PointNomme>): Pair<List<PointNomme>, Int> {
+        val fusion = existants.toMutableList()
+        var ajoutes = 0
+        for (p in importes) {
+            if (!p.valide) continue
+            val deja = fusion.any {
+                it.nom.trim().equals(p.nom.trim(), ignoreCase = true) &&
+                    abs(it.lat - p.lat) < 1e-6 && abs(it.lon - p.lon) < 1e-6
+            }
+            if (deja) continue
+            fusion.add(p)
+            ajoutes++
+        }
+        return fusion to ajoutes
     }
 }
