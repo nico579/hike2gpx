@@ -252,6 +252,8 @@
     <string name="bouton_trace_stop">Arrêter la trace GPS</string>
     <string name="bouton_itineraire_stop">Arrêter l’itinéraire suivi</string>
     <string name="trace_demarree">Trace GPS démarrée : le téléphone relève les points.</string>
+    <string name="trace_arreter_titre">Arrêter l’enregistrement ?</string>
+    <string name="trace_arreter_message">La trace en cours sera enregistrée et son GPX préparé.</string>
     <string name="trace_sans_point">Aucun point retenu : la trace n’a pas été enregistrée.</string>
     <string name="trace_canal">Enregistrement de trace GPS</string>
     <string name="export_canal">Exports GPX</string>
@@ -325,6 +327,10 @@
     <string name="point_ajoute_trace">Point « %1$s » ajouté à la trace.</string>
     <string name="points_aucun">Aucun point nommé. Un appui long sur la carte en ajoute un.</string>
     <string name="points_aide">Touchez un point pour le voir sur la carte, calculer un itinéraire jusqu’à lui ou le supprimer.</string>
+    <plurals name="points_restaures">
+        <item quantity="one">%1$d point restauré depuis le GPX.</item>
+        <item quantity="other">%1$d points restaurés depuis le GPX.</item>
+    </plurals>
     <string name="point_voir">Voir sur la carte</string>
     <string name="point_supprimer_message">Supprimer le point « %1$s » ?</string>
     <string name="stockage_titre">Emplacement des cartes et du routage</string>

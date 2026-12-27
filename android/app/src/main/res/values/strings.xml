@@ -254,6 +254,8 @@
     <string name="bouton_trace_stop">Stop the GPS track</string>
     <string name="bouton_itineraire_stop">Stop the followed route</string>
     <string name="trace_demarree">GPS track started: the phone is recording points.</string>
+    <string name="trace_arreter_titre">Stop recording?</string>
+    <string name="trace_arreter_message">The current track will be saved and its GPX prepared.</string>
     <string name="trace_sans_point">No point kept: the track was not saved.</string>
     <string name="trace_canal">GPS track recording</string>
     <string name="export_canal">GPX exports</string>
@@ -327,6 +329,10 @@
     <string name="point_ajoute_trace">Point “%1$s” added to the track.</string>
     <string name="points_aucun">No named points. Long-press the map to add one.</string>
     <string name="points_aide">Touch a point to see it on the map, route to it or delete it.</string>
+    <plurals name="points_restaures">
+        <item quantity="one">%1$d point restored from the GPX.</item>
+        <item quantity="other">%1$d points restored from the GPX.</item>
+    </plurals>
     <string name="point_voir">Show on the map</string>
     <string name="point_supprimer_message">Delete the point “%1$s”?</string>
     <string name="stockage_titre">Location of the maps and routing</string>

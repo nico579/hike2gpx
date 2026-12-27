@@ -55,4 +55,17 @@ class PointsTest {
         assertTrue(!PointNomme("X", 43.0, 181.0).valide)
         assertTrue(PointNomme("X", 43.0, 5.0).valide)
     }
+
+    @Test fun fusionner_ajoute_les_points_importes_sans_doublon() {
+        val existants = listOf(PointNomme("Refuge du midi", 43.30, 5.70, 1_000L))
+        val importes = listOf(
+            PointNomme(" refuge du midi ", 43.30 + 1e-8, 5.70, 2_000L),
+            PointNomme("Col", 43.31, 5.71, 3_000L),
+            PointNomme("Hors bornes", 91.0, 5.0, 4_000L),
+        )
+        val (fusion, ajoutes) = Points.fusionner(existants, importes)
+        assertEquals(1, ajoutes)
+        assertEquals(listOf("Refuge du midi", "Col"), fusion.map { it.nom })
+        assertEquals(3_000L, fusion[1].instant)
+    }
 }

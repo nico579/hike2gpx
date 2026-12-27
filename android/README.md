@@ -26,8 +26,11 @@ sans être effacée.
 La page « Mes traces » réunit tous les GPX que l'application garde dans
 `traces/`, en trois sections : les itinéraires planifiés et enregistrés en GPX
 (`itineraire-…`), les fichiers importés (`importe-…`) et les traces GPS
-(`trace-…`). Un fichier importé y est copié tel quel quand c'est un GPX, ou
-converti en GPX quand c'est un KML (ses segments, sans le trait qui les joint).
+(`2026-10-02_12-50.gpx`). Un fichier importé y est copié tel quel quand c'est
+un GPX, ou converti en GPX quand c'est un KML (ses segments, sans le trait qui
+les joint).
+Les points `<wpt>` d'un GPX importé rejoignent « Mes points » et la carte, sans
+doublon quand on réimporte le même fichier.
 Toucher une ligne ouvre aussitôt sa fiche — nombre de points, distance, D+ et
 D−, altitudes minimale et maximale, et durée — qui se remplit le temps du
 calcul. La durée est celle des heures du
@@ -99,8 +102,9 @@ semi-transparents : celui à trois traits ouvre le menu, et celui de la position
 recentre la carte sur le GPS, avec le point bleu et son halo de précision. Le
 démarrage d'une trace passe par « Enregistrer un parcours » : pendant
 l'enregistrement, un bouton rond rouge apparaît en bas à droite pour arrêter
-(carré) sans rouvrir le menu ; pendant un itinéraire suivi depuis la position,
-un bouton rond bleu, lui aussi avec un carré blanc, arrête le suivi. Le GPX
+(carré) sans rouvrir le menu, après confirmation ; pendant un itinéraire suivi
+depuis la position, un bouton rond bleu, lui aussi avec un carré blanc, arrête
+le suivi. Le GPX
 est rangé dans `traces/`, avec l'heure et l'altitude de chaque point. La page « Gestion des
 itinéraires » règle l'enregistrement : distance minimale entre deux points
 (10 m), durée minimale (10 s) et déviation GPS maximale (100 m). Un point n'est
