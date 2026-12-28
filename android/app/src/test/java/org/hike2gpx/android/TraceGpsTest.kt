@@ -166,7 +166,7 @@ class TraceGpsTest {
         try {
             fichier.writeText(
                 "43.0;6.0;120.0;1000;1.25\n" +
-                    "43.001;6.001;121.0;11000\\n",
+                    "43.001;6.001;121.0;11000\n",
                 Charsets.UTF_8)
             val points = EnregistrementGps.lireJournalComplet(fichier).points
             assertEquals(1.25, points[0].vitesseMs!!, 0.0)
