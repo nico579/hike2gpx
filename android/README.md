@@ -161,12 +161,14 @@ avec un message « Trace interrompue récupérée ». Sur Android 13 et plus, le
 premier enregistrement demande aussi d'autoriser les notifications ; un refus
 cache la notification sans arrêter la trace.
 
-Pendant l'enregistrement, le bandeau donne la distance, la durée et le dénivelé
-D+/D− calculé sur le modèle de terrain. Le calcul ne lit que le cache de
-relief : en randonnée, le téléphone n'a pas de réseau. Si le cache ne couvre pas
-encore le parcours, le dénivelé est calculé avec les altitudes du GPS, lissées
-et cumulées comme celles du relief (la méthode de gpx2elev), sans arrêter la
-trace.
+Pendant l'enregistrement, le bandeau donne la distance, la durée, la vitesse
+moyenne en mouvement et le dénivelé corrigé D+/D−. La vitesse est calculée sur
+les intervalles dont le GPS indique un déplacement (au moins 0,5 m/s) ; les
+pauses et les coupures GPS de plus de deux minutes sont exclues. Le calcul du
+dénivelé ne lit que le cache de relief : en randonnée, le téléphone n'a pas de
+réseau. Si le cache ne couvre pas encore le parcours, le dénivelé corrigé est
+calculé avec les altitudes du GPS, lissées et cumulées comme celles du relief
+(protocole gpx2elev), sans arrêter la trace.
 
 À l'arrêt, le dénivelé est refait avec tout le relief disponible : IGN LiDAR HD
 si le réseau est là et qu'il couvre la trace, sinon Mapterhorn, son cache
