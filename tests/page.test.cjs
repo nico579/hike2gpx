@@ -566,8 +566,11 @@ test("les points nommés d'un GPX importé s'affichent sur la carte, comme sur l
     files: [{ name: "rando.gpx", size: 250, text: async () => "<gpx/>" }], value: "rando.gpx" } });
   assert.equal(page.traceGpxImporte.layers.length, 5,
     "2 traits pour la trace, 3 marqueurs pour les <wpt> nommés");
-  const marqueurs = page.traceGpxImporte.layers.filter((l) => l.options?.title);
-  assert.deepEqual(marqueurs.map((m) => m.options.title), ["Barrière 1", "Dolmen", "<b>Pont</b>"]);
+  const marqueurs = page.traceGpxImporte.layers
+    .filter((l) => l.options?.icon?.options?.className === "point-importe");
+  assert.equal(marqueurs.length, 3);
+  assert.equal(marqueurs[0].options.title, undefined,
+    "pas de title natif : il ferait double emploi avec l'infobulle Leaflet");
   assert.deepEqual(JSON.parse(JSON.stringify(marqueurs[0].position)), [43.3, 6]);
   assert.equal(marqueurs[0].options.pane, "pointsImportes");
   assert.equal(marqueurs[0].options.icon.options.className, "point-importe");
@@ -589,14 +592,15 @@ test("un nouvel import remplace les points nommés du précédent", async () => 
   const { page, elements } = charger({}, document);
   const importer = (name) => elements.get("fichierGpx").ecouteurs.change[0]({ target: {
     files: [{ name, size: 250, text: async () => "<gpx/>" }], value: name } });
+  const marqueur = (l) => l.options?.icon?.options?.className === "point-importe";
   await importer("premier.gpx");
-  assert.equal(page.traceGpxImporte.layers.filter((l) => l.options?.title).length, 1);
+  assert.equal(page.traceGpxImporte.layers.filter(marqueur).length, 1);
   document.getElementsByTagNameNS = (_ns, nom) => nom === "trkseg"
     ? [{ getElementsByTagNameNS: (_n, tag) => tag === "trkpt"
       ? [{ getAttribute: (a) => a === "lat" ? "43.3" : "6" }] : [] }] : [];
   await importer("second.gpx");
   assert.equal(page.traceGpxImporte.layers.length, 2, "plus de marqueur du premier fichier");
-  assert.equal(page.traceGpxImporte.layers.filter((l) => l.options?.title).length, 0);
+  assert.equal(page.traceGpxImporte.layers.filter(marqueur).length, 0);
 });
 
 test("la bulle d'une trace importée la retire, sans passer par le menu", async () => {
