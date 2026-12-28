@@ -110,7 +110,7 @@ class ServiceTrace : Service() {
             precision ?: 0f, location.time)
         EnregistrementGps.ajouter(location.latitude, location.longitude,
             if (location.hasAltitude()) location.altitude else null, location.time,
-            precision?.toDouble())
+            precision?.toDouble(), if (location.hasSpeed()) location.speed.toDouble() else null)
     }
 
     private fun notification(): Notification {

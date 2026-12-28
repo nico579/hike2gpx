@@ -12,7 +12,13 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Un point retenu dans une trace GPS, avec son instant (ms depuis 1970). */
-data class PointTrace(val lat: Double, val lon: Double, val altitude: Double?, val instant: Long)
+data class PointTrace(val lat: Double, val lon: Double, val altitude: Double?, val instant: Long,
+                      val vitesseMs: Double? = null)
+
+data class BilanMouvement(val distanceM: Double, val dureeMs: Long) {
+    val vitesseMoyenneKmh: Double?
+        get() = if (dureeMs > 0) distanceM / (dureeMs / 1_000.0) * 3.6 else null
+}
 
 /** La distance en mètres entre deux points, formule de haversine (rayon terrestre moyen). */
 /**
@@ -42,6 +48,9 @@ fun distanceMetres(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Doub
         cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
     return 2 * rayon * asin(min(1.0, sqrt(a)))
 }
+
+private const val VITESSE_MOUVEMENT_MIN = 0.5       // m/s : seuil anti-pause
+private const val INTERVALLE_MOUVEMENT_MAX = 120_000L
 
 /**
  * Le filtre d'enregistrement de Locus Map : un point n'entre dans la trace
@@ -92,9 +101,38 @@ class TraceGps(
             distanceMetres(it.first.lat, it.first.lon, it.second.lat, it.second.lon)
         }
 
-    /** La durée entre le premier et le dernier point, en millisecondes. */
+    /** La durée entre le premier et le dernier point, en millisecondes, pauses comprises. */
     val duree: Long
         get() = if (retenus.size < 2) 0 else retenus.last().instant - retenus.first().instant
+
+    /**
+     * Distance et durée réellement en mouvement, d'après la vitesse fournie
+     * par le GPS. Les intervalles lents et les trous GPS de plus de deux minutes
+     * sont exclus ; sans vitesse GPS exploitable, le résultat reste indisponible
+     * plutôt que de présenter une moyenne qui compterait les pauses.
+     */
+    val bilanMouvement: BilanMouvement
+        get() {
+            var distance = 0.0
+            var duree = 0L
+            for ((a, b) in retenus.zipWithNext()) {
+                val intervalle = b.instant - a.instant
+                if (intervalle <= 0L || intervalle > INTERVALLE_MOUVEMENT_MAX) continue
+                val vitesse = when {
+                    a.vitesseMs != null && b.vitesseMs != null -> minOf(a.vitesseMs, b.vitesseMs)
+                    a.vitesseMs != null -> a.vitesseMs
+                    b.vitesseMs != null -> b.vitesseMs
+                    else -> continue
+                }
+                if (vitesse < VITESSE_MOUVEMENT_MIN) continue
+                distance += distanceMetres(a.lat, a.lon, b.lat, b.lon)
+                duree += intervalle
+            }
+            return BilanMouvement(distance, duree)
+        }
+
+    val vitesseMoyenneMouvementKmh: Double?
+        get() = bilanMouvement.vitesseMoyenneKmh
 
     /**
      * Ajoute un point s'il passe le filtre. [precision] est la déviation
@@ -102,7 +140,7 @@ class TraceGps(
      * point est alors accepté, comme le fait Locus).
      */
     fun ajouter(lat: Double, lon: Double, altitude: Double?, instant: Long,
-                precision: Double?): Boolean {
+                precision: Double?, vitesseMs: Double? = null): Boolean {
         if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0)
             return false
         if (precision != null && precision > precisionMax) return false
@@ -111,7 +149,8 @@ class TraceGps(
             if (instant - dernier.instant < dureeMin) return false
             if (distanceMetres(dernier.lat, dernier.lon, lat, lon) < distanceMin) return false
         }
-        retenus.add(PointTrace(lat, lon, altitude, instant))
+        val vitesseValide = vitesseMs?.takeIf { it.isFinite() && it >= 0.0 }
+        retenus.add(PointTrace(lat, lon, altitude, instant, vitesseValide))
         return true
     }
 
@@ -164,9 +203,9 @@ object EnregistrementGps {
 
     /** Une position reçue : filtre de la trace, journal, puis les écrans abonnés. */
     fun ajouter(lat: Double, lon: Double, altitude: Double?, instant: Long,
-                precision: Double?): Boolean {
+                precision: Double?, vitesseMs: Double? = null): Boolean {
         val trace = trace ?: return false
-        if (!trace.ajouter(lat, lon, altitude, instant, precision)) return false
+        if (!trace.ajouter(lat, lon, altitude, instant, precision, vitesseMs)) return false
         journal?.let { flux ->
             try {
                 flux.write(ligne(trace.dernier!!))
@@ -244,7 +283,7 @@ object EnregistrementGps {
 
     /** Une ligne du journal : latitude;longitude;altitude (vide si absente);instant. */
     fun ligne(p: PointTrace): ByteArray =
-        "${p.lat};${p.lon};${p.altitude ?: ""};${p.instant}\n".toByteArray(Charsets.US_ASCII)
+        "${p.lat};${p.lon};${p.altitude ?: ""};${p.instant};${p.vitesseMs ?: ""}\n".toByteArray(Charsets.US_ASCII)
 
     /** Une ligne du journal pour un point nommé : W;latitude;longitude;instant;nom. */
     private fun ligneNomme(p: PointNomme): ByteArray =
@@ -272,11 +311,12 @@ object EnregistrementGps {
                 continue
             }
             val champs = ligne.split(';')
-            if (champs.size != 4) continue
+            if (champs.size !in 4..5) continue
             val lat = champs[0].toDoubleOrNull() ?: continue
             val lon = champs[1].toDoubleOrNull() ?: continue
             val instant = champs[3].toLongOrNull() ?: continue
-            points.add(PointTrace(lat, lon, champs[2].toDoubleOrNull(), instant))
+            val vitesse = champs.getOrNull(4)?.toDoubleOrNull()
+            points.add(PointTrace(lat, lon, champs[2].toDoubleOrNull(), instant, vitesse))
         }
         return JournalGps(points, nommes)
     }
