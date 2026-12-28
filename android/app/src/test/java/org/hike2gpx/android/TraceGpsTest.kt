@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * Le filtre de trace de Locus Map et le GPX produit : des points figés, sans
@@ -136,6 +137,43 @@ class TraceGpsTest {
         assertNull(trace.ajouterPointNomme("  ", 43.30, 6.0, 5_000L))
         assertNull(trace.ajouterPointNomme("X", 91.0, 6.0, 5_000L))
         assertEquals(1, trace.pointsNommes.size)
+    }
+
+
+    @Test fun la_vitesse_moyenne_exclut_les_pauses_et_la_distance_de_derive() {
+        val trace = TraceGps(distanceMin = 0.0, dureeMin = 0L)
+        val vitesses = listOf(1.2, 1.2, 1.2, 0.0, 0.0)
+        for (i in vitesses.indices) {
+            assertTrue(trace.ajouter(43.0, 6.0 + i * 0.00015, null,
+                i * 10_000L, 5.0, vitesses[i]))
+        }
+        // Seuls les deux premiers intervalles sont en mouvement : 20 s.
+        assertEquals(20_000L, trace.bilanMouvement.dureeMs)
+        assertTrue(trace.bilanMouvement.distanceM in 20.0..30.0)
+        assertTrue(trace.vitesseMoyenneMouvementKmh!! in 3.6..5.4)
+    }
+
+    @Test fun un_trou_gps_de_plus_de_deux_minutes_n_est_pas_compte() {
+        val trace = TraceGps(distanceMin = 0.0, dureeMin = 0L)
+        assertTrue(trace.ajouter(43.0, 6.0, null, 0L, 5.0, 1.2))
+        assertTrue(trace.ajouter(43.0, 6.001, null, 180_000L, 5.0, 1.2))
+        assertEquals(0L, trace.bilanMouvement.dureeMs)
+        assertNull(trace.vitesseMoyenneMouvementKmh)
+    }
+
+    @Test fun un_journal_recent_garde_la_vitesse_et_un_ancien_journal_reste_lisible() {
+        val fichier = File.createTempFile("trace-gps-", ".journal")
+        try {
+            fichier.writeText(
+                "43.0;6.0;120.0;1000;1.25\\n" +
+                    "43.001;6.001;121.0;11000\\n",
+                Charsets.UTF_8)
+            val points = EnregistrementGps.lireJournalComplet(fichier).points
+            assertEquals(1.25, points[0].vitesseMs!!, 0.0)
+            assertNull(points[1].vitesseMs)
+        } finally {
+            fichier.delete()
+        }
     }
 
     @Test fun enrichir_remplace_laltitude_gps_par_le_relief() {
