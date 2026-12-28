@@ -275,8 +275,8 @@ class MainActivity : Activity() {
     private var paysAffiche = Pays.AUTRE
     private val minuteurPays = Handler(Looper.getMainLooper())
     private val verifierPays = Runnable { majPays() }
-    /** Un calcul de relief plus récent remplace celui qui tourne encore. */
-    private var sequenceDenivele = 0
+    /** Le dénivelé de l'itinéraire affiché, gardé pendant les recalculs GPS. */
+    private val deniveleItineraire = DeniveleItineraire()
     /**
      * Le rendu Mapsforge affiché (cartes vectorielles .map d'un PC), libéré
      * quand un autre fond prend sa place : osmdroid détache le fournisseur,
@@ -914,7 +914,7 @@ class MainActivity : Activity() {
         trace = null
         majLegende()
         dernier = null
-        sequenceDenivele += 1
+        deniveleItineraire.recommencer()
         bilanItineraire = ""
         coordonneesProfil = emptyList()
         distancesProfil = DoubleArray(0)
@@ -948,7 +948,13 @@ class MainActivity : Activity() {
     private fun calculer(sansDenivele: Boolean = false) {
         val etapes = points.toList()
         val memoire = (getSystemService(ACTIVITY_SERVICE) as ActivityManager).memoryClass
-        sequenceDenivele += 1
+        // Un nouveau calcul demandé (points changés) remplace le dénivelé ;
+        // un simple recalcul GPS le garde et ne le redemande pas.
+        if (!sansDenivele) {
+            deniveleItineraire.recommencer()
+            courbe?.profil = null
+            afficherCourbe()
+        }
         tache(R.string.etat_calcul, false, { _ ->
             val resultat = Itineraire(horsLigne, routeur).calculer(etapes, reglages.strict, reglages.officiels, memoire)
             val proprietes = resultat.feature.optJSONObject("properties")
@@ -959,11 +965,18 @@ class MainActivity : Activity() {
                     dernier = resultat
                     bilanItineraire = bilan
                     montrer(resultat.coordonnees)
-                    afficherItineraire(bilan)
+                    afficherBilanItineraire()
                 }
             }
             bilan
-        }, ensuite = { reussi -> if (reussi && etapes == points && !sansDenivele) demanderDenivele() })
+        }, ensuite = { reussi ->
+            if (reussi && etapes == points) {
+                // Le dénivelé manque encore (premier calcul supplanté par un
+                // point GPS plus frais) : on le demande pour l'itinéraire affiché.
+                if (!deniveleItineraire.demande) demanderDenivele()
+                else afficherBilanItineraire()
+            }
+        })
     }
 
     /**
@@ -973,13 +986,12 @@ class MainActivity : Activity() {
      */
     private fun demanderDenivele() {
         val resultat = dernier ?: return
-        val base = bilanItineraire
+        val jeton = deniveleItineraire.demander() ?: return
         val coordonnees = List(resultat.coordonnees.length()) { i ->
             val p = resultat.coordonnees.getJSONArray(i)
             doubleArrayOf(p.getDouble(0), p.getDouble(1))
         }
-        val sequence = ++sequenceDenivele
-        afficherItineraire(listOf(base, getString(R.string.etat_denivele_calcul)).filter { it.isNotEmpty() }.joinToString("\n"))
+        afficherBilanItineraire()
         val sources = sourcesRelief(relief)
         EXECUTEUR_DENIVELE.execute {
             var profil: ProfilAltimetrique? = null
@@ -991,16 +1003,17 @@ class MainActivity : Activity() {
             }
             val calcule = profil
             runOnUiThread {
-                if (sequence != sequenceDenivele || dernier !== resultat || isDestroyed) return@runOnUiThread
-                // Une seule ligne : « Distance : … km   Dénivelé : +… m, −… m   Durée : … ».
-                afficherItineraire(if (calcule != null)
-                    listOf(base, getString(R.string.etat_denivele, calcule.monteeM, calcule.descenteM,
-                        duree(calcule.dureeMarcheS))).filter { it.isNotEmpty() }.joinToString("   ")
-                else
-                    listOf(base, getString(R.string.etat_denivele_indisponible, erreur.take(160)))
-                        .filter { it.isNotEmpty() }.joinToString("\n"))
-                courbe?.profil = calcule
-                afficherCourbe()
+                if (!deniveleItineraire.accepte(jeton) || isDestroyed) return@runOnUiThread
+                if (calcule != null) {
+                    deniveleItineraire.terminer(calcule, getString(R.string.etat_denivele,
+                        calcule.monteeM, calcule.descenteM, duree(calcule.dureeMarcheS)))
+                    courbe?.profil = calcule
+                    afficherCourbe()
+                } else {
+                    deniveleItineraire.terminer(null,
+                        getString(R.string.etat_denivele_indisponible, erreur.take(160)))
+                }
+                afficherBilanItineraire()
             }
         }
     }
@@ -1015,7 +1028,6 @@ class MainActivity : Activity() {
     private fun montrer(coordonnees: JSONArray) {
         trace?.let { carte.overlays.remove(it) }
         cacherRepereProfil()
-        courbe?.profil = null
         afficherCourbe()
         val geo = List(coordonnees.length()) {
             coordonnees.getJSONArray(it).let { p -> GeoPoint(p.getDouble(1), p.getDouble(0)) }
@@ -2347,7 +2359,7 @@ class MainActivity : Activity() {
                 EnregistrementGps.actif -> majEtatTrace()
                 points.isEmpty() -> etat.setText(R.string.etat_pret)
                 points.size == 1 -> etat.setText(R.string.etat_depart_pose)
-                bilanItineraire.isNotEmpty() -> etat.text = bilanItineraire
+                bilanItineraire.isNotEmpty() -> etat.text = texteItineraire()
             }
         } else {
             cacherClavier()
@@ -3776,7 +3788,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 trace.profil = profil
-                etat.text = listOf(resumeTrace(trace), if (modePlan || modeItineraire) bilanItineraire else "")
+                etat.text = listOf(resumeTrace(trace), if (modePlan || modeItineraire) texteItineraire() else "")
                     .filter { it.isNotEmpty() }.joinToString("\n")
                 val adresse = if (octets != null && fichier != null &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
@@ -3960,10 +3972,30 @@ class MainActivity : Activity() {
         etat.text = listOf(ligneEnregistrement(), texte).filter { it.isNotEmpty() }.joinToString("\n")
     }
 
+    /**
+     * Le texte de l'itinéraire courant : sa distance, puis le dénivelé et la
+     * durée s'ils sont connus, ou « Calcul du dénivelé… » pendant le calcul.
+     * Les recalculs GPS gardent la ligne déjà obtenue.
+     */
+    private fun texteItineraire(): String {
+        val etat = deniveleItineraire
+        val detail = etat.ligne ?: getString(R.string.etat_denivele_calcul).takeIf { etat.demande }
+        return when {
+            detail == null -> bilanItineraire
+            etat.profil != null ->
+                listOf(bilanItineraire, detail).filter { it.isNotEmpty() }.joinToString("   ")
+            else -> listOf(bilanItineraire, detail).filter { it.isNotEmpty() }.joinToString("\n")
+        }
+    }
+
+    private fun afficherBilanItineraire() {
+        afficherItineraire(texteItineraire())
+    }
+
     private fun majEtatTrace() {
         val ligne = ligneEnregistrement()
         if (ligne.isEmpty()) return
-        etat.text = listOf(ligne, if (modePlan || modeItineraire) bilanItineraire else "")
+        etat.text = listOf(ligne, if (modePlan || modeItineraire) texteItineraire() else "")
             .filter { it.isNotEmpty() }.joinToString("\n")
     }
 
