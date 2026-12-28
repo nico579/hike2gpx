@@ -3803,6 +3803,7 @@ class MainActivity : Activity() {
                                   profil: ProfilAltimetrique?, adresse: Uri?) {
         val lignes = mutableListOf(getString(R.string.trace_detail_base,
             pointsTexte(trace.taille), distanceTexte(trace.distance), dureeTexte(trace.duree)))
+        lignes.add(getString(R.string.trace_detail_vitesse, vitesseMouvementTexte(trace)))
         if (profil != null) {
             lignes.add(getString(R.string.trace_detail_denivele, profil.monteeM, profil.descenteM))
             lignes.add(getString(R.string.trace_detail_altitudes,
@@ -3949,18 +3950,23 @@ class MainActivity : Activity() {
         boutonItineraire.visibility = if (modeItineraire) View.VISIBLE else View.GONE
     }
 
+    private fun vitesseMouvementTexte(trace: TraceGps): String =
+        trace.vitesseMoyenneMouvementKmh?.let { getString(R.string.trace_vitesse_mouvement, it) }
+            ?: getString(R.string.trace_vitesse_indisponible)
+
     /** La ligne de l'enregistrement en cours, ou vide sans enregistrement. */
     private fun ligneEnregistrement(): String {
         val trace = EnregistrementGps.trace ?: return ""
         val profil = trace.profil
+        val vitesse = vitesseMouvementTexte(trace)
         return when {
             trace.taille < 2 -> getString(R.string.trace_etat_debut, pointsTexte(trace.taille),
-                distanceTexte(trace.distance), dureeTexte(trace.duree))
+                distanceTexte(trace.distance), dureeTexte(trace.duree), vitesse)
             profil != null -> getString(R.string.trace_etat, pointsTexte(trace.taille),
                 distanceTexte(trace.distance), dureeTexte(trace.duree),
-                profil.monteeM, profil.descenteM)
+                profil.monteeM, profil.descenteM, vitesse)
             else -> getString(R.string.trace_etat_sans_denivele, pointsTexte(trace.taille),
-                distanceTexte(trace.distance), dureeTexte(trace.duree))
+                distanceTexte(trace.distance), dureeTexte(trace.duree), vitesse)
         }
     }
 
@@ -4004,13 +4010,14 @@ class MainActivity : Activity() {
         val distance = distanceTexte(trace.distance)
         val duree = dureeTexte(trace.duree)
         val profil = trace.profil
+        val vitesse = vitesseMouvementTexte(trace)
         return when {
             trace.taille < 2 ->
-                getString(R.string.trace_resume_court, points, distance, duree)
+                getString(R.string.trace_resume_court, points, distance, duree, vitesse)
             profil != null ->
                 getString(R.string.trace_resume_denivele, points, distance, duree,
-                    profil.monteeM, profil.descenteM)
-            else -> getString(R.string.trace_resume_sans_denivele, points, distance, duree)
+                    profil.monteeM, profil.descenteM, vitesse)
+            else -> getString(R.string.trace_resume_sans_denivele, points, distance, duree, vitesse)
         }
     }
 
