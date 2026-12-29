@@ -124,6 +124,8 @@
 
     <string name="titre_lots">Zones stored locally</string>
     <string name="titre_fonds">Offline</string>
+    <string name="cartes_deposer">Your own maps (.mbtiles with images, .map): copy them to %1$s, over USB or with a file manager. A subfolder makes a single map.</string>
+    <string name="carte_illisible">This map cannot be read: the file is incomplete, or its tiles are vector tiles, which the app does not draw.</string>
     <string name="scanner_qr">Scan the computer’s QR code</string>
     <string name="scan_invite">Aim at the QR code shown by hike2gpx on the PC</string>
     <string name="recuperer_titre">Get from the PC</string>
