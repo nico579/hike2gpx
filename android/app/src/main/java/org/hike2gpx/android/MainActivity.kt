@@ -32,6 +32,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.Editable
+import android.text.Html
 import android.text.InputType
 import android.text.TextWatcher
 import android.text.format.DateUtils
@@ -47,7 +48,6 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
-import android.database.sqlite.SQLiteDatabase
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -82,6 +82,7 @@ import org.osmdroid.mapsforge.MapsForgeTileProvider
 import org.osmdroid.mapsforge.MapsForgeTileSource
 import org.osmdroid.tileprovider.MapTileProviderBase
 import org.osmdroid.tileprovider.MapTileProviderBasic
+import org.osmdroid.tileprovider.modules.ArchiveFileFactory
 import org.osmdroid.tileprovider.modules.OfflineTileProvider
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.tileprovider.tilesource.XYTileSource
@@ -314,6 +315,7 @@ class MainActivity : Activity() {
         // ne l'initialisait jamais, et chaque tuile échouait sur un contexte nul
         // (carte blanche, 0.9.17).
         MapsForgeTileSource.createInstance(application)
+        ArchiveFileFactory.registerArchiveFileProvider(ArchiveMbtiles::class.java, "mbtiles")
         reglages = Reglages(this)
         reglages.oublierPcs()                   // un PC ne se contacte qu'au scan de son QR code
         donnees = dossierDonnees()
@@ -324,6 +326,7 @@ class MainActivity : Activity() {
         calques = Calques(horsLigne)
         relief = Mapterhorn(donnees)
         reliefTrace = Mapterhorn(donnees, reseau = false)
+        dossiersCartes().forEach { it.mkdirs() }     // visible par USB avant la première carte
         val premierLancement = !reglages.vueConnue
         construire()
         if (premierLancement) centrerSurIp()
@@ -1297,7 +1300,7 @@ class MainActivity : Activity() {
         colonne.removeAllViews()
 
         // Deux chapitres, comme sur le PC : les cartes servies par Internet,
-        // puis celles qu'un PC a fabriquées pour le hors ligne. Un seul fond
+        // puis celles du téléphone, venues d'un PC ou déposées à la main. Un seul fond
         // est choisi à la fois : cocher l'un décoche l'autre groupe.
         val enLigne = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
         val horsLigne = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
@@ -1320,17 +1323,30 @@ class MainActivity : Activity() {
             fondChoisi(enLigne, carte.cle, getString(carte.libelle)) { appliquerFond(carte.cle) }
         colonne.addView(enLigne)
 
-        // Les cartes reçues d'un PC : le chapitre n'apparaît que s'il y en a.
-        // Son titre dit déjà « hors ligne », d'où le seul nom de la carte.
+        // Les cartes reçues d'un PC, puis celles déposées dans le dossier
+        // « cartes ». Le titre dit déjà « hors ligne », d'où le seul nom de la
+        // carte ; le chapitre reste même vide, pour dire où déposer les siennes.
+        titre(colonne, R.string.titre_fonds)
         val recus = fonds.parSource()
-        if (recus.isNotEmpty()) {
-            titre(colonne, R.string.titre_fonds)
-            for (source in recus.keys)
-                fondChoisi(horsLigne, Fonds.cle(source), Fonds.titre(source)) {
-                    appliquerFond(Fonds.cle(source))
-                    cadrerSur(recus.getValue(source))
+        for (source in recus.keys)
+            fondChoisi(horsLigne, Fonds.cle(source), Fonds.titre(source)) {
+                appliquerFond(Fonds.cle(source))
+                cadrerSur(recus.getValue(source))
+            }
+        for (deposee in CartesDeposees.lister(dossiersCartes()))
+            fondChoisi(horsLigne, deposee.cle, deposee.titre) {
+                appliquerFond(deposee.cle)
+                if (reglages.fond == deposee.cle) cadrerSur(deposee.fichiers)
+                else {
+                    Toast.makeText(this, R.string.carte_illisible, Toast.LENGTH_LONG).show()
+                    remplirCartes()             // la coche revient sur le fond affiché
                 }
-            colonne.addView(horsLigne)
+            }
+        colonne.addView(horsLigne)
+        dossiersCartes().firstOrNull()?.let { dossier ->
+            colonne.addView(TextView(this).apply {
+                text = getString(R.string.cartes_deposer, "Android/" + dossier.path.substringAfter("/Android/"))
+            })
         }
 
         // Les fonds installés, pour la liste des zones en fin de page et les
@@ -1432,8 +1448,8 @@ class MainActivity : Activity() {
         val bornes = metadonnees(f)["bounds"]?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }
             ?.takeIf { it.size == 4 }
         refermerPages()
-        appliquerFond(Fonds.source(f.nameWithoutExtension))
-        if (bornes == null) return
+        appliquerFond(Fonds.cle(Fonds.source(f.nameWithoutExtension)))
+        if (bornes == null) { cadrerSur(listOf(f)); return }        // une carte .map
         carte.controller.setZoom(maxOf(carte.zoomLevelDouble.coerceAtMost(15.0), zoomMin(listOf(f)).toDouble()))
         carte.controller.setCenter(GeoPoint((bornes[1] + bornes[3]) / 2, (bornes[0] + bornes[2]) / 2))
     }
@@ -2002,15 +2018,7 @@ class MainActivity : Activity() {
     }
 
     /** La table metadata d'un MBTiles (bounds « ouest,sud,est,nord », minzoom…), vide si illisible. */
-    private fun metadonnees(f: File): Map<String, String> = try {
-        SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READONLY).use { base ->
-            base.rawQuery("SELECT name, value FROM metadata", null).use { c ->
-                buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1)) }
-            }
-        }
-    } catch (e: Exception) {
-        emptyMap()
-    }
+    private fun metadonnees(f: File): Map<String, String> = ArchiveMbtiles.infos(f).metadonnees
 
     /**
      * Le zoom le plus bas des fichiers d'un fond : en deçà, ils n'ont pas une
@@ -2019,6 +2027,29 @@ class MainActivity : Activity() {
      */
     private fun zoomMin(fichiers: List<File>): Int =
         fichiers.mapNotNull { metadonnees(it)["minzoom"]?.toIntOrNull() }.minOrNull() ?: 0
+
+    /** Android/media/<application>/cartes, sur le téléphone puis sur la carte SD : voir CartesDeposees. */
+    @Suppress("DEPRECATION")            // déconseillé au profit de MediaStore, qui ne sert pas de fichiers à sqlite
+    private fun dossiersCartes(): List<File> =
+        externalMediaDirs.filterNotNull()
+            .filter { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
+            .map { File(it, CartesDeposees.DOSSIER) }
+
+    /** Un fond lu sur le téléphone : son nom de cache, sa mention sur la carte et ses fichiers. */
+    private class FondLocal(val nom: String, val mention: String, val fichiers: List<File>)
+
+    /** Le fond de cette clé, reçu d'un PC ou déposé ; null si ses fichiers ont disparu. */
+    private fun fondLocal(cle: String): FondLocal? {
+        val sourcePc = Fonds.sourceDeCle(cle)
+        if (sourcePc != null)
+            return fonds.parSource()[sourcePc]?.let { FondLocal(sourcePc, "© ${Fonds.titre(sourcePc)}", it) }
+        val deposee = CartesDeposees.lister(dossiersCartes()).firstOrNull { it.cle == cle } ?: return null
+        // La mention du fichier (du HTML, selon la spécification MBTiles), sinon son nom.
+        val mention = deposee.fichiers.first().takeIf { it.extension.equals("mbtiles", true) }
+            ?.let { metadonnees(it)["attribution"] }
+            ?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString().trim() }
+        return FondLocal(deposee.nom, mention?.ifEmpty { null } ?: deposee.titre, deposee.fichiers)
+    }
 
     /**
      * Un fond hors ligne ne couvre que sa zone : si la vue n'est dans aucun de
@@ -2065,21 +2096,22 @@ class MainActivity : Activity() {
      * n'y en a pas. Un fond du monde ou hors ligne reste tel quel.
      */
     private fun appliquerFond(cle: String) {
-        // Un fond reçu d'un PC porte la clé « pc:<source> » : même si une carte
-        // en ligne a le même nom (SCAN 25, OpenStreetMap), les deux restent
-        // distinctes et une seule est cochée. Ses fichiers disparus, le pays reprend.
-        val sourcePc = Fonds.sourceDeCle(cle)
-        if (sourcePc != null) {
-            val fichiers = fonds.parSource()[sourcePc]
-            if (fichiers == null) {
+        // Un fond reçu d'un PC porte la clé « pc:<source> », une carte déposée
+        // « dossier:<nom> » : même si une carte en ligne a le même nom (SCAN 25,
+        // OpenStreetMap), elles restent distinctes et une seule est cochée. Ses
+        // fichiers disparus, le pays reprend.
+        if (Fonds.sourceDeCle(cle) != null || CartesDeposees.estDeposee(cle)) {
+            val local = fondLocal(cle)
+            if (local == null) {
                 appliquerFond(CartesEnLigne.defaut(paysAffiche))
                 return
             }
-            // Les .map d'un PC se dessinent avec Mapsforge, les .mbtiles avec
+            val fichiers = local.fichiers
+            // Les .map se dessinent avec Mapsforge, les .mbtiles avec
             // le lecteur hors ligne d'osmdroid. Une source mélangée prend ses
             // images, seules lisibles par le lecteur commun.
             val vectorielles = fichiers.filter { it.extension.equals("map", true) }
-            val images = fichiers.filter { it.extension.equals("mbtiles", true) }
+            val images = fichiers.filter { it.extension.equals("mbtiles", true) && ArchiveMbtiles.infos(it).enImages }
             when {
                 images.isEmpty() && vectorielles.isNotEmpty() -> {
                     // Le cache des tuiles rendues porte le nom de la source :
@@ -2094,7 +2126,7 @@ class MainActivity : Activity() {
                     val source = try {
                         MapsForgeTileSource.createFromFiles(vectorielles.toTypedArray(),
                             InternalRenderTheme.DEFAULT,
-                            "mapsforge-v2-$sourcePc-${Integer.toHexString(empreinte.hashCode())}")
+                            "mapsforge-v2-${local.nom}-${Integer.toHexString(empreinte.hashCode())}")
                             .also { it.setUserScaleFactor(ECHELLE_RENDU / resources.displayMetrics.density) }
                     } catch (e: Exception) {
                         // Fichier illisible ou format Mapsforge inconnu : mieux
@@ -2110,8 +2142,10 @@ class MainActivity : Activity() {
                 images.isNotEmpty() -> {
                     val minimum = zoomMin(images)
                     poserFournisseur(OfflineTileProvider(SimpleRegisterReceiver(this), images.toTypedArray()))
-                    carte.setTileSource(XYTileSource("hors-ligne-$sourcePc", minimum, 19, 256, "", arrayOf<String>(),
-                        "© ${Fonds.titre(sourcePc)}"))
+                    // Au-delà de 19 si la carte est plus fine (un relief LiDAR, par exemple).
+                    val maximum = maxOf(19, images.mapNotNull { metadonnees(it)["maxzoom"]?.toIntOrNull() }.maxOrNull() ?: 0)
+                    carte.setTileSource(XYTileSource("hors-ligne-${local.nom}", minimum, maximum, 256, "",
+                        arrayOf<String>(), local.mention))
                     carte.setMinZoomLevel(minimum.toDouble())
                     if (carte.zoomLevelDouble < minimum) carte.controller.setZoom(minimum.toDouble())
                 }

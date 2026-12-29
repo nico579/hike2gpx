@@ -234,6 +234,19 @@ est un fichier `.map` Mapsforge. Tous ceux d'une même source s'affichent
 ensemble, et la carte agrandit les MBTiles au-delà de leur zoom le plus fin. Le
 bandeau de planification ne garde que « Retirer », « Effacer » et « Revenir ».
 
+Vos propres cartes s'ajoutent sans PC : copiez vos fichiers `.mbtiles` (en
+images) ou `.map` (Mapsforge) dans `Android/media/org.hike2gpx.android/cartes`,
+par USB ou avec un gestionnaire de fichiers. Un fichier seul fait une carte à
+son nom ; un sous-dossier en fait une seule, quel que soit son nombre de
+fichiers : `cartes/Vosges/nord.mbtiles` et `cartes/Vosges/sud.mbtiles`
+s'affichent ensemble sous le nom « Vosges ». Elles rejoignent le chapitre
+« Hors ligne ». Avec une carte SD, le même dossier y sert aussi. Là où deux
+fichiers partagent une tuile, le premier par ordre alphabétique la donne, sans
+mélange : à la jonction, et surtout aux petits zooms, il peut cacher l'autre. Les
+MBTiles vectoriels (`pbf`) ne sont pas dessinés. L'application lit ces fichiers
+sur place et ne les efface jamais, même en vidant le cache ; Android, lui,
+supprime ce dossier quand on désinstalle l'application.
+
 La page « Gestion des itinéraires », dans le menu, réunit le calcul et
 l'enregistrement, sortis des réglages. « Mode de calcul » y coche « Inclure les
 blocages à vérifier » et les chemins officiels, nommés d'après les lots

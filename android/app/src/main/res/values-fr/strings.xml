@@ -122,6 +122,8 @@
 
     <string name="titre_lots">Zones stockées localement</string>
     <string name="titre_fonds">Hors ligne</string>
+    <string name="cartes_deposer">Vos propres cartes (.mbtiles en images, .map) : copiez-les dans %1$s, par USB ou avec un gestionnaire de fichiers. Un sous-dossier forme une seule carte.</string>
+    <string name="carte_illisible">Carte illisible : le fichier est incomplet, ou ses tuiles sont vectorielles et l’application ne les dessine pas.</string>
     <string name="scanner_qr">Scanner le QR code de l’ordinateur</string>
     <string name="scan_invite">Visez le QR code affiché par hike2gpx sur le PC</string>
     <string name="recuperer_titre">Récupérer depuis le PC</string>
