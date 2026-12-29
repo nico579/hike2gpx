@@ -196,6 +196,7 @@ class MainActivity : Activity() {
     private var apresPermission: (() -> Unit)? = null
     private var centrerDesQuePosition = false
     private var traceEnregistree: Polyline? = null
+    private var flechesEnregistree: List<MilestoneManager> = emptyList()
     private var fichierTrace: File? = null
     private var insetBas = 0
     private var insetHaut = 0
@@ -213,6 +214,7 @@ class MainActivity : Activity() {
     private var trace: Polyline? = null
     // Les flèches du sens de marche, posées par osmdroid le long du tracé (ses « milestones »).
     private var flechesTrace: List<MilestoneManager> = emptyList()
+    private val flechesImport = mutableMapOf<Polyline, List<MilestoneManager>>()
     /** Les traces importées (GPX, KML), dessinées sur la carte, et le nom du fichier : null sans import. */
     private val tracesImportees = mutableListOf<Polyline>()
     /** Les points nommés posés par un appui long, gardés dans traces/points.json. */
@@ -1048,11 +1050,7 @@ class MainActivity : Activity() {
             outlinePaint.strokeWidth = dp(6).toFloat()
             outlinePaint.strokeCap = Paint.Cap.ROUND
         }
-        val demi = dp(FLECHE_DP) / 2
-        flechesTrace = listOf(MilestoneManager(
-            MilestoneMeterDistanceLister(Denivele.distancesFleches(distancesProfil.lastOrNull() ?: 0.0)),
-            MilestoneBitmapDisplayer(0.0, true, iconeFleche, demi, demi),
-        ))
+        flechesTrace = fleches(distancesProfil.lastOrNull() ?: 0.0, COULEUR_ITINERAIRE)
         majFleches()
         carte.overlays.add(1 + tracesImportees.size, trace)   // sur les traces importées, sous les touches et les repères
         majLegende()
@@ -1067,17 +1065,39 @@ class MainActivity : Activity() {
      * en pixels de l'écran : sur un écran de densité 2,6, la même échelle porte
      * un zoom plus grand de log2(2,6), soit 1,4.
      */
+    /** Les flèches du sens de marche d'une ligne de cette longueur, dans sa couleur. */
+    private fun fleches(longueurM: Double, couleur: Int): List<MilestoneManager> {
+        val demi = dp(FLECHE_DP) / 2
+        // Le jaune d'un GPX ne se lit pas sur la pastille blanche : le vert sombre de son liseré.
+        val icone = iconesFleche.getOrPut(if (couleur == COULEUR_GPX) COULEUR_GPX_BORD else couleur) {
+            iconeFleche(if (couleur == COULEUR_GPX) COULEUR_GPX_BORD else couleur)
+        }
+        return listOf(MilestoneManager(
+            MilestoneMeterDistanceLister(Denivele.distancesFleches(longueurM)),
+            MilestoneBitmapDisplayer(0.0, true, icone, demi, demi),
+        ))
+    }
+
+    private fun flechesVisibles(): Boolean =
+        carte.zoomLevelDouble - log2(resources.displayMetrics.density.toDouble()) >= ZOOM_FLECHES
+
     private fun majFleches() {
-        val zoomPage = carte.zoomLevelDouble - log2(resources.displayMetrics.density.toDouble())
-        trace?.setMilestoneManagers(if (zoomPage >= ZOOM_FLECHES) flechesTrace else emptyList())
+        val visibles = flechesVisibles()
+        // Des copies modifiables : à la fermeture, osmdroid vide la liste de chaque ligne.
+        trace?.setMilestoneManagers(if (visibles) flechesTrace.toMutableList() else mutableListOf())
+        for ((ligne, sens) in flechesImport)
+            ligne.setMilestoneManagers(if (visibles) sens.toMutableList() else mutableListOf())
+        traceEnregistree?.setMilestoneManagers(if (visibles) flechesEnregistree.toMutableList() else mutableListOf())
     }
 
     /**
      * La flèche de la page (.route-direction-icon) : une pastille blanche cerclée
-     * de bleu, un triangle bleu pointé vers l'est, qu'osmdroid tourne dans le sens
+     * de la couleur de la ligne, un triangle de même pointé vers l'est, qu'osmdroid tourne dans le sens
      * du segment.
      */
-    private val iconeFleche: Bitmap by lazy {
+    private val iconesFleche = mutableMapOf<Int, Bitmap>()
+
+    private fun iconeFleche(couleur: Int): Bitmap {
         val densite = resources.displayMetrics.density
         val cote = dp(FLECHE_DP)
         val image = Bitmap.createBitmap(cote, cote, Bitmap.Config.ARGB_8888)
@@ -1086,7 +1106,7 @@ class MainActivity : Activity() {
         val r = cote / 2f
         pinceau.color = 0xffffffff.toInt()
         toile.drawCircle(r, r, r - densite / 2, pinceau)
-        pinceau.color = COULEUR_ITINERAIRE
+        pinceau.color = couleur
         pinceau.style = Paint.Style.STROKE
         pinceau.strokeWidth = densite
         toile.drawCircle(r, r, r - densite / 2, pinceau)
@@ -1096,7 +1116,7 @@ class MainActivity : Activity() {
         toile.drawPath(android.graphics.Path().apply {
             moveTo(x(4f), x(4f)); lineTo(x(14f), x(9f)); lineTo(x(4f), x(14f)); lineTo(x(6f), x(9f)); close()
         }, pinceau)
-        image
+        return image
     }
 
     // ------------------------------------------------------------------ calques du lot
@@ -1794,7 +1814,7 @@ class MainActivity : Activity() {
                 ajouter(Polyline(carte).apply {
                     setPoints(points)
                     outlinePaint.color = COULEUR_GPX_BORD
-                    outlinePaint.strokeWidth = 7 * densite
+                    outlinePaint.strokeWidth = LARGEUR_TRACE_DP * densite
                     outlinePaint.pathEffect = DashPathEffect(floatArrayOf(9 * densite, 6 * densite), 0f)
                     relatedObject = t
                 })
@@ -1805,7 +1825,7 @@ class MainActivity : Activity() {
                     outlinePaint.strokeCap = Paint.Cap.ROUND
                     outlinePaint.pathEffect = DashPathEffect(floatArrayOf(9 * densite, 6 * densite), 0f)
                     relatedObject = t
-                })
+                }.also { flechesImport[it] = fleches(it.distance, couleur) })
                 for ((lat, lon) in segment) {
                     sud = minOf(sud, lat); nord = maxOf(nord, lat); ouest = minOf(ouest, lon); est = maxOf(est, lon)
                 }
@@ -1817,6 +1837,7 @@ class MainActivity : Activity() {
         importDepuisTraces = true
         etat.text = ""
         majLegende()
+        majFleches()
         if (nord >= sud) carte.zoomToBoundingBox(BoundingBox(nord, est, sud, ouest), true, dp(30))
         carte.invalidate()
     }
@@ -1863,6 +1884,7 @@ class MainActivity : Activity() {
         if (retirees.isEmpty()) return
         retirees.forEach { carte.overlays.remove(it) }
         tracesImportees.removeAll(retirees)
+        flechesImport.keys.removeAll(retirees.toSet())
         if (tracesImportees.isEmpty()) {
             nomImport = null
             importGpx = false
@@ -3059,7 +3081,7 @@ class MainActivity : Activity() {
             val points = segment.map { GeoPoint(it.first, it.second) }
             if (gpx) ajouter(Polyline(carte).apply {
                 setPoints(points)
-                outlinePaint.color = COULEUR_GPX_BORD; outlinePaint.strokeWidth = 7 * densite
+                outlinePaint.color = COULEUR_GPX_BORD; outlinePaint.strokeWidth = LARGEUR_TRACE_DP * densite
                 outlinePaint.pathEffect = DashPathEffect(floatArrayOf(9 * densite, 6 * densite), 0f)
                 relatedObject = t
             })
@@ -3070,7 +3092,7 @@ class MainActivity : Activity() {
                 outlinePaint.strokeCap = Paint.Cap.ROUND
                 if (gpx) outlinePaint.pathEffect = DashPathEffect(floatArrayOf(9 * densite, 6 * densite), 0f)
                 relatedObject = t
-            })
+            }.also { flechesImport[it] = fleches(it.distance, t.couleur ?: COULEUR_GPX) })
             for ((lat, lon) in segment) {
                 sud = minOf(sud, lat); nord = maxOf(nord, lat); ouest = minOf(ouest, lon); est = maxOf(est, lon)
             }
@@ -3079,6 +3101,7 @@ class MainActivity : Activity() {
         importGpx = gpx
         etat.text = ""
         majLegende()
+        majFleches()
         carte.zoomToBoundingBox(BoundingBox(nord, est, sud, ouest), true, dp(30))
         carte.invalidate()
     }
@@ -3093,6 +3116,7 @@ class MainActivity : Activity() {
     private fun retirerImport() {
         tracesImportees.forEach { carte.overlays.remove(it) }
         tracesImportees.clear()
+        flechesImport.clear()
         nomImport = null
         importGpx = false
         importDepuisTraces = false
@@ -3958,13 +3982,17 @@ class MainActivity : Activity() {
         val trace = EnregistrementGps.trace ?: return
         if (trace.taille == 0) return
         val ligne = traceEnregistree ?: Polyline(carte).also {
-            it.outlinePaint.color = 0xffe64a19.toInt()
-            it.outlinePaint.strokeWidth = dp(4).toFloat()
+            it.outlinePaint.color = COULEUR_ENREGISTREMENT
+            it.outlinePaint.strokeWidth = dp(LARGEUR_TRACE_DP).toFloat()
             it.outlinePaint.strokeCap = Paint.Cap.ROUND
-            carte.overlays.add(2, it)          // au-dessus de l'itinéraire, sous les repères
+            // Juste sous le point de la courbe : une position fixe la glissait
+            // sous les traces importées, qui occupent le bas de la pile.
+            carte.overlays.add(carte.overlays.indexOf(repereProfil), it)
             traceEnregistree = it
         }
         ligne.setPoints(trace.points.map { GeoPoint(it.lat, it.lon) })
+        flechesEnregistree = fleches(ligne.distance, COULEUR_ENREGISTREMENT)
+        majFleches()
         carte.invalidate()
     }
 
@@ -4636,6 +4664,8 @@ class MainActivity : Activity() {
         private const val VOILE = 0xe6ffffff.toInt()
         /** Le bleu de l'itinéraire, celui de la page du PC. */
         private const val COULEUR_ITINERAIRE = 0xff1565c0.toInt()
+        private const val LARGEUR_TRACE_DP = 7    // un GPX liseré compris, et la trace enregistrée
+        private val COULEUR_ENREGISTREMENT = 0xffe64a19.toInt()
         private const val FLECHE_DP = 14          // la pastille de la page, 14 px
         private const val ZOOM_FLECHES = 12.0     // afficherFleches sur la page
         /** Une clé IGN valide, comme le réglage du PC : lettres, chiffres, _ et -, 100 au plus. */
